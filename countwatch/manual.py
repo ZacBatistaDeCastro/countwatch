@@ -181,6 +181,7 @@ class ManualTable:
         self.hands: dict[tuple[int, int], Hand] = {}
         self.dealer = Hand()
         self.insured: set[int] = set()
+        self.unread: set[str] = set()      # players whose bet was seen but not read
         self.dealing = False
 
     def _emit(self, e: dict) -> None:
@@ -202,6 +203,7 @@ class ManualTable:
             self.bets[e["spot"]] = float(e["amount"])
         elif kind == "deal_start":
             self.dealing = True
+            self.unread = set(e.get("unread", ()))
             self.hands = {(s, 0): Hand() for s in self.bets}
         elif kind == "card":
             probs = e.get("probs")
@@ -589,7 +591,7 @@ class ManualTable:
             "cards_dealt": c.cards_dealt, "shoe": self.tracker.shoe, "dealing": self.dealing,
             "round": self.tracker.round + (0 if self.dealing else 1),
             "dealer": show(self.dealer),
-            "spots": [{"spot": s, "player": p, "bet": self.bets.get(s), "insured": s in self.insured,
+            "spots": [{"spot": s, "player": p, "bet": self.bets.get(s), "unread": p in self.unread, "insured": s in self.insured,
                        "hands": [show(h) for (hs, _), h in sorted(self.hands.items()) if hs == s and h.cards]}
                       for s, p in sorted(self.seats.items())],
             "can_undo": self.can_undo, "recent": [label for *_, label in self._undo[-8:]],
@@ -613,8 +615,8 @@ def save_events(table: ManualTable, path) -> None:
 def state_word(a: Assessment, min_hands: int) -> str:
     if a.alert:
         return "ALERT"
-    if a.hands < min_hands:
-        return f"early (needs {min_hands} hands)"
+    if not a.can_alert:
+        return f"early (needs {min_hands} rounds)"
     if a.score >= WATCH_LINE or a.second_hand:
         return "watch"
     if a.poor_feed:
@@ -660,7 +662,7 @@ def run(rules: Rules | None = None, players: int | list[str] = 2, save=None, det
             print(f"  ! {err}")
             continue
         except OSError as err:
-            print(f"  ! Could not save: {err}")
+            print(f"  ! The line was taken but could not be saved: {err}. The next line tries again.")
             continue
         if said:
             print("  " + said.replace("\n", "\n  "))

@@ -54,6 +54,8 @@ def session_data(tracker: Tracker, detector: Detector) -> dict:
         entry["needed"] = (detector.threshold - patience(X)).round(2).tolist() if len(X) else []
         # Hands after which the feed was too poor to clear anyone.
         entry["poor"] = [k for k, i in enumerate(idx) if badly_read(rows[:i + 1])]
+        # First hand at which an alert is possible.
+        entry["alert_from"] = next((k for k, ok in enumerate(detector.enough_hands(X)) if ok), None) if len(X) else None
         # First hand after which a low score means something.
         entry["enough_from"] = next((k for k, i in enumerate(idx) if enough_evidence(rows[:i + 1])), None)
         players.append(entry)
@@ -64,9 +66,14 @@ def session_data(tracker: Tracker, detector: Detector) -> dict:
 
 def results_data(trial_file=trials.DEFAULT) -> dict:
     """Measured results for the results view. Real and simulated never share a number."""
-    rows = trials.load(trial_file)
-    return {"simulated": json.loads(SIMULATED.read_text(encoding="utf-8")),
-            "real": {"rows": rows, **trials.summary(rows)}}
+    simulated = json.loads(SIMULATED.read_text(encoding="utf-8"))
+    try:
+        rows = trials.load(trial_file)
+    except (ValueError, OSError):       # a damaged results file must not stop a live table
+        return {"simulated": simulated, "real": {"rows": [], "error": f"{Path(trial_file).name} cannot be read. "
+                                                 "Run python -m countwatch trial to see what is wrong with it."}}
+    return {"simulated": simulated,
+            "real": {"rows": [{**r, "tested": trials.tested(r)} for r in rows], **trials.summary(rows)}}
 
 
 def render(data: dict) -> str:
@@ -90,6 +97,7 @@ class _Deals:
         self.rounds: list[list] = []
         self.steps: list[list] = []
         self.seats: dict[str, int] = {}
+        self.cards: list[tuple[list, np.ndarray, float]] = []
 
     def add(self, e: dict, tracker: Tracker) -> None:
         kind = e["type"]
@@ -108,6 +116,7 @@ class _Deals:
             c = tracker.count
             self.steps.append(["card", e["to"], e.get("hand", 0), str(rank).upper(), round(c.running, 1), round(c.true_count, 1),
                                round(c.decks_remaining, 2)])
+            self.cards.append((self.steps[-1], np.array(c.tally), c.decks_unread))
         elif kind == "action":
             self.steps.append(["act", e["spot"], e.get("hand", 0), e["action"]])
         elif kind == "insurance":
@@ -123,6 +132,10 @@ def _deals(events) -> list[list]:
             deals = _Deals()
         tracker.feed(e)
         deals.add(e, tracker)
+    # If a misread rank was corrected later, the replay shows the corrected count throughout.
+    tags = tracker.count.tags
+    for step, tally, decks in deals.cards:
+        step[4], step[5] = round(float(tally @ tags), 1), round(float(tally @ tags) / decks, 1)
     return deals.rounds
 
 
@@ -139,6 +152,7 @@ def replay_data(events_path, truth: dict[str, str] | None = None, detector: Dete
 
 def export(events_path, out_html, truth: dict[str, str] | None = None, demo: bool = False) -> None:
     """Write a self-contained replay page. `truth` names what each simulated player really is."""
+    trials.load()       # better to stop here than to publish a page without its results
     Path(out_html).write_text(render(replay_data(events_path, truth, demo=demo)), encoding="utf-8")
 
 
@@ -161,9 +175,16 @@ class _Live:
 
     def change(self, change) -> dict:
         with self.lock:
-            said = change(self.table)
+            t = self.table
+            events, undo = list(t.events), list(t._undo)
+            said = change(t)
             if self.save:
-                save_events(self.table, self.save)
+                try:
+                    save_events(t, self.save)
+                except OSError:         # not saved, so not done: typing it again must not count it twice
+                    t.rebuild(events)
+                    t._undo = undo
+                    raise
             return {"message": said or "", "state": self.state()}
 
 

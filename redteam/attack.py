@@ -254,7 +254,7 @@ def main():
             ("Ordinary players: flagged is a false alarm", INNOCENT),
         ):
             jobs = [
-                (n, k, a.seed + zlib.crc32(n.encode()) * 1000 + i, a.rounds)
+                (n, k, zlib.crc32(f"{a.seed}/{n}/{i}".encode()), a.rounds)
                 for n, k in kinds.items()
                 for i in range(a.sessions)
             ]

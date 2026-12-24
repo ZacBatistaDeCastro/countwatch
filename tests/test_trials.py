@@ -149,3 +149,52 @@ def test_published_demo_is_up_to_date():
     embedded = json.loads(page[len(template[0]):-len(template[1])])
     assert embedded["rounds"] == json.loads(json.dumps(data["rounds"]))
     assert embedded["results"] == json.loads(json.dumps(dashboard.results_data()))
+
+
+def test_every_alert_counts_however_short_the_visit(tmp_path):
+    """The detector's 20 rounds include those dealt in the shoe before the first bet."""
+    row = {**trials.score(DEMO, TRUTH)[2], "truth": "ordinary", "watched": 15, "hands": 9, "alert_hand": 9}
+    assert trials.summary([row])["ordinary"]["alerted"] == 1
+    # Someone who bet once can never be alerted on, so is no evidence that the alert is right.
+    one = lambda e: None if e["type"] == "bet" and e["player"] == "P2" and one.bets.append(1) is None and len(one.bets) > 1 else e
+    one.bets = []
+    rows = trials.score(game(tmp_path, one), {"P1": "counter", "P2": "ordinary"})
+    assert rows[1]["hands"] == 1 and trials.summary(rows)["too_short"] == 1
+
+
+def test_a_seat_that_only_ever_had_unread_bets(tmp_path):
+    write_jsonl([{"type": "table_open", "rules": {}}, {"type": "deal_start", "round": 0, "unread": ["P1"]},
+                 {"type": "round_end"}], tmp_path / "g.jsonl")
+    row = trials.score(tmp_path / "g.jsonl", {"P1": "counter"})[0]
+    assert row["cannot_judge"] and row["hands"] == 1
+    write_jsonl([{"type": "table_open", "rules": {}}, {"type": "deal_start", "round": 0, "unread": ["P1"]}], tmp_path / "g.jsonl")
+    with pytest.raises(ValueError, match="none"):
+        trials.score(tmp_path / "g.jsonl", {"P1": "counter"})
+
+
+def test_mistakes_in_the_command_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="both"):
+        trials.parse_truth("P1=counter,P1=ordinary")
+    write_jsonl([*read_jsonl(DEMO), *read_jsonl(DEMO)], tmp_path / "two.jsonl")
+    with pytest.raises(ValueError, match="more than one recording"):
+        trials.score(tmp_path / "two.jsonl", TRUTH)
+    rows = trials.score(DEMO, TRUTH)
+    rows[0]["watched"] = "30"
+    trials.save(rows, tmp_path / "r.json")
+    with pytest.raises(ValueError, match="numbers"):
+        trials.load(tmp_path / "r.json")
+
+
+def test_a_damaged_results_file_does_not_stop_the_screen(tmp_path):
+    (tmp_path / "r.json").write_text("{")
+    assert "cannot be read" in dashboard.results_data(tmp_path / "r.json")["real"]["error"]
+
+
+def test_a_corrected_rank_is_corrected_everywhere(tmp_path):
+    ten = lambda e: {**e, "rank": "7"} if e["type"] == "card" and e["rank"] == "T" else e
+    data = dashboard.replay_data(game(tmp_path, ten, rounds=150))
+    assert data["recounted"]
+    for steps, r, after in zip(data["deals"], data["rounds"], data["rounds"][1:]):
+        assert [s for s in steps if s[0] == "card"][-1][4] == round(r["running"], 1)
+        if after["shoe"] == r["shoe"]:
+            assert r["tc_after"] == pytest.approx(after["tc_before"])

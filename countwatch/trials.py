@@ -13,7 +13,7 @@ import math
 from pathlib import Path
 
 from . import __version__
-from .detector import Detector
+from .detector import MIN_PLAYED, Detector
 from .events import read_jsonl
 from .tracker import run
 
@@ -33,6 +33,9 @@ def load(path=DEFAULT) -> list[dict]:
     for r in rows:
         if r["truth"] not in TRUTHS:
             raise ValueError(f"{path}: truth must be counter or ordinary, not {r['truth']!r}")
+        numbers = [r["hands"], r["watched"], r["score"], *([] if r["alert_hand"] is None else [r["alert_hand"]])]
+        if not all(type(x) in (int, float) and math.isfinite(x) for x in numbers) or not isinstance(r["session"], str):
+            raise ValueError(f"{path}: hands, watched, score and alert_hand must be numbers, and session text")
     return rows
 
 
@@ -48,15 +51,21 @@ def parse_truth(text: str) -> dict[str, str]:
         seat, _, truth = (x.strip() for x in pair.partition("="))
         if not seat or truth not in TRUTHS:
             raise ValueError(f"--truth: cannot read {pair!r}. Write it as P1=counter,P2=ordinary")
+        if out.get(seat, truth) != truth:
+            raise ValueError(f"--truth: {seat} is given as both {out[seat]} and {truth}")
         out[seat] = truth
     return out
 
 
 def score(events_path, truth: dict[str, str], date: str = "", entry: str = "typed") -> list[dict]:
     """One row for every player in a recording. Everyone who bet needs a known answer."""
-    tracker, detector = run(read_jsonl(events_path)), Detector.load()
-    # Every round with a bet, also those left out of the score because the feed failed.
-    played = {(p, h["round"]) for h in tracker.history for p in h["bets"]} | tracker.unread
+    events = list(read_jsonl(events_path))
+    if sum(e["type"] == "table_open" for e in events) > 1:
+        raise ValueError(f"{events_path} holds more than one recording. Add each one from its own file")
+    tracker, detector = run(events), Detector.load()
+    shoe = {h["round"]: h["shoe"] for h in tracker.history}
+    # Every finished round with a bet, also those left out of the score because the feed failed.
+    played = {(p, h["round"]) for h in tracker.history for p in h["bets"]} | {u for u in tracker.unread if u[1] in shoe}
     first = {}
     for p, rnd in sorted(played, key=lambda x: x[1]):
         first.setdefault(p, rnd)
@@ -64,13 +73,17 @@ def score(events_path, truth: dict[str, str], date: str = "", entry: str = "type
         raise ValueError(f"say what everyone at the table was. Players in this recording: {', '.join(sorted(first)) or 'none'}")
     # The same recording must give the same id, or a session could be counted twice.
     session = hashlib.sha256((tracker.recording or tracker.first_cards).encode()).hexdigest()[:10]
-    last = {p: tracker.history[-1]["round"] if tracker.logs[p].present else max(r for q, r in played if q == p) for p in first}
+
+    def watched(player) -> int:
+        """Rounds the detector had to go on by the player's last bet: all those of every shoe the player bet in."""
+        mine = [r for p, r in played if p == player]
+        return sum(s in {shoe[r] for r in mine} and r <= max(mine) for r, s in shoe.items())
     rows = []
     for n, p in enumerate(sorted(first), 1):
         a = detector.assess(tracker.logs[p], tracker.rules.decks)
         rows.append({"session": session, "seat": f"Player {n}", "truth": truth[p], "date": date, "entry": entry,
                      "decks": tracker.rules.decks, "hands": sum(q == p for q, _ in played),
-                     "watched": last[p] - first[p] + 1, "score": a.score, "alert_hand": a.alert_hand,
+                     "watched": watched(p), "score": a.score, "alert_hand": a.alert_hand,
                      "review_first": a.second_hand is not None, "cannot_judge": a.poor_feed or not tracker.logs[p].rows,
                      "version": __version__})
     return rows
@@ -90,11 +103,16 @@ def interval(hits: int, n: int) -> tuple[float, float]:
     return max(mid - half, 0.0), min(mid + half, 1.0)
 
 
-def summary(rows: list[dict], min_hands: int = 20) -> dict:
+def tested(row: dict, min_rounds: int = 20) -> bool:
+    """Could this player have set off an alert? Anyone who did, counts."""
+    return row["alert_hand"] is not None or row["watched"] >= min_rounds and row["hands"] >= MIN_PLAYED
+
+
+def summary(rows: list[dict]) -> dict:
     """Counts, not just rates: 1 of 1 is not 100%. Every player long enough to be alerted on
     counts, also where the feed was too poor to judge, because a miss is a miss."""
     out = {"sessions": len({r["session"] for r in rows}), "too_short": 0}
-    long = [r for r in rows if r["watched"] >= min_hands]
+    long = [r for r in rows if tested(r)]
     out["too_short"] = len(rows) - len(long)
     for truth in TRUTHS:
         group = [r for r in long if r["truth"] == truth]
@@ -114,5 +132,5 @@ def report(rows: list[dict]) -> str:
         lines.append(f"{label}: " + (f"{g['alerted']} of {g['players']}  (95% range {g['range'][0]:.0%} to {g['range'][1]:.0%})"
                                       if g["players"] else "none tested"))
     if s["too_short"]:
-        lines.append(f"Left out, watched for under 20 rounds: {s['too_short']}")
+        lines.append(f"Left out, too few rounds for an alert to be possible: {s['too_short']}")
     return "\n".join(lines)

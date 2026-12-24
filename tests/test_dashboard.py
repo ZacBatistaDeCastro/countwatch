@@ -167,3 +167,26 @@ def test_replay_server_is_read_only():
     finally:
         s.shutdown()
         s.server_close()
+
+
+def test_a_line_that_could_not_be_saved_was_not_taken(tmp_path):
+    from countwatch.dashboard import _Live
+    from countwatch.manual import open_table
+    live = _Live(open_table(None, 2), tmp_path / "missing" / "s.jsonl")
+    for _ in range(2):
+        with pytest.raises(OSError):
+            live.change(lambda t: t.command("5 5 5"))
+    assert live.table.snapshot()["cards_dealt"] == 0 and not live.table.can_undo
+
+
+@pytest.mark.parametrize("line", [
+    "[1]", "5", '{"type":"table_open","rules":5}', '{"type":"table_open","rules":{"decks":"two"}}',
+    '{"type":"table_open","rules":{"decks":null}}', '{"type":"mid_shoe_start","cards_gone":1e999}',
+    '{"type":"bet","player":["a"],"spot":1,"amount":5}', '{"type":"bet","player":"a","spot":[1],"amount":5}',
+    '{"type":"round_end","net":[1]}', '{"type":"round_end","net":{"a":1e999}}', '{"type":"card","to":1,"probs":[1]}'])
+def test_a_malformed_line_is_an_error_with_its_place(tmp_path, line):
+    from countwatch.monitor import replay
+    from countwatch.events import read_jsonl
+    (tmp_path / "g.jsonl").write_text(line + "\n")
+    with pytest.raises(ValueError):
+        replay(read_jsonl(tmp_path / "g.jsonl"))

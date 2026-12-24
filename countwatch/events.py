@@ -61,26 +61,44 @@ def _number(x, low: float, high: float) -> bool:
 
 def validate(event: dict) -> dict:
     """Raise ValueError if an event is malformed, otherwise return it."""
+    if not isinstance(event, dict):
+        raise ValueError("an event must be a JSON object")
     kind = event.get("type")
-    if kind not in REQUIRED:
+    if not isinstance(kind, str) or kind not in REQUIRED:
         raise ValueError(f"unknown event type {kind!r}")
     missing = [f for f in REQUIRED[kind] if f not in event]
     if missing:
         raise ValueError(f"{kind} event is missing {', '.join(missing)}")
-    if kind == "table_open" and not isinstance(event.get("recording", ""), str):
-        raise ValueError("table_open.recording must be text")
+    if "player" in REQUIRED[kind] and not isinstance(event["player"], str):
+        raise ValueError(f"{kind}.player must be text")
+    for name in ("spot", "hand"):
+        if event.get(name) is not None and type(event[name]) is not int or name in REQUIRED[kind] and event[name] is None:
+            raise ValueError(f"{kind}.{name} must be a whole number")
+    if kind == "table_open":
+        if not isinstance(event.get("recording", ""), str):
+            raise ValueError("table_open.recording must be text")
+        if not isinstance(event["rules"], dict):
+            raise ValueError("table_open.rules must be an object")
+    if kind == "mid_shoe_start" and event.get("cards_gone") is not None and not _number(event["cards_gone"], 0, 416):
+        raise ValueError("mid_shoe_start.cards_gone must be between 0 and 416")
+    if kind == "round_end" and event.get("net") is not None:
+        net = event["net"]
+        if not isinstance(net, dict) or not all(_number(v, -1e12, 1e12) for v in net.values()):
+            raise ValueError("round_end.net must give each player a number")
     if kind in ("deal_start", "round_end"):
         unread = event.get("unread", [])
         if not isinstance(unread, list) or not all(isinstance(p, str) for p in unread):
             raise ValueError(f"{kind}.unread must be a list of players")
     if kind == "card":
+        if not isinstance(event.get("probs") or {}, dict):
+            raise ValueError("card.probs must map ranks to probabilities")
         ranks = list(event.get("probs") or {})
         if event.get("rank") is not None:
             ranks.append(event["rank"])
         for r in ranks:
             if str(r).upper() not in RANK_INDEX:
                 raise ValueError(f"unknown rank {r!r}")
-        if event["to"] not in ("dealer", "burn") and not isinstance(event["to"], int):
+        if event["to"] not in ("dealer", "burn") and type(event["to"]) is not int:
             raise ValueError("card.to must be 'dealer', 'burn' or a spot number")
         if not all(_number(p, 0, 1) for p in (event.get("probs") or {}).values()):
             raise ValueError("card.probs must be between 0 and 1")

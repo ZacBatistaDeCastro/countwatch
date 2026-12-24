@@ -290,7 +290,7 @@ function asOf(p, i) {
   const crossed = p.alert_hand != null && p.alert_hand - 1 <= k ? p.alert_hand - 1 : null;
   const score = k >= 0 ? p.scores[k] : null;
   const blind = i >= 0 && data.rounds.slice(0, i + 1).some(r => !r.scored && own(r.bets, p.player) != null);
-  const state = crossed != null ? "alert" : k + 1 < data.min_hands ? blind ? "can't judge" : "early"
+  const state = crossed != null ? "alert" : p.alert_from == null || k < p.alert_from ? blind ? "can't judge" : "early"
     : score >= data.watch_line || p.second_hand != null && p.second_hand - 1 <= k ? "watch" : blind || p.poor.includes(k) ? "can't judge" : p.enough_from != null && k >= p.enough_from ? "no sign" : "early";
   return { k, score, state, hands: k + 1, crossed, reasons: k >= 0 ? why(p, k) : [] };
 }
@@ -338,7 +338,7 @@ function onTable() {
       }
     } else if (kind === "act" && spots.has(a)) {
       const s = spots.get(a);
-      if (c === "split") hand(s, s.hands.length).cards.push(hand(s, b).cards.pop());
+      if (c === "split") { if (hand(s, b).cards.length >= 2) hand(s, s.hands.length).cards.push(hand(s, b).cards.pop()); }
       else if (c === "double" || c === "surrender") hand(s, b).note = c === "double" ? "doubled" : "surrendered";
     } else if (kind === "ins" && spots.has(a)) spots.get(a).insured = true;
   }
@@ -369,9 +369,10 @@ function draw() {
   $("shoe").firstElementChild.style.width = `${100 * gone}%`;
   $("shoe").setAttribute("aria-label", `${Math.round(100 * gone)}% of the shoe dealt`);
 
-  const warned = r && (data.warnings || []).filter(w => w.round <= r.round && r.round - w.round < 15).pop();
+  const warned = r && (data.warnings || []).filter(w => !w.until_shuffle && w.round <= r.round && r.round - w.round < 15).pop();
   const notes = [];
-  if (r && !r.scored) notes.push("A shuffle was probably missed. Nothing is scored until the next one.");
+  const shuffled = live() && r && data.live.shoe !== r.shoe;
+  if (r && !r.scored && !shuffled) notes.push("A shuffle was probably missed. Nothing is scored until the next one.");
   else if (warned) notes.push(`Round ${warned.round + 1}: ${warned.text}`);
   if (r && data.recounted != null && r.round < data.recounted) notes.push(`After round ${data.recounted + 1} a misread card rank was corrected. This earlier round shows the corrected count and scores, not what was on the screen then.`);
   $("warning").hidden = !notes.length;
@@ -535,7 +536,7 @@ function drawReasons(i) {
     };
     $("parts").replaceChildren(...PARTS.flatMap(([label], k) => [el("dt", {}, label), bar(parts[k]), el("dd", { className: "num" }, signed(parts[k]))]),
       el("div", { className: "rule" }), el("dt", {}, "Total"), bar(sum, need), el("dd", { className: "num" }, signed(sum)));
-    $("why-note").textContent = s.hands < data.min_hands ? `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. No alert is possible before ${data.min_hands} scored hands.`
+    $("why-note").textContent = p.alert_from == null || s.k < p.alert_from ? `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. No alert is possible until ${data.min_hands} rounds have been watched.`
       : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. An alert needs a total of ${need.toFixed(1)}, the mark on the last bar.`;
   }
   $("why").replaceChildren(...list.map(t => el("li", {}, t)));
@@ -732,6 +733,7 @@ function drawResults() {
 
   const r = data.results.real, real = $("real");
   real.replaceChildren(el("h2", {}, "Real sessions"));
+  if (r.error) return real.append(el("p", {}, r.error));
   if (!r.rows.length) {
     const box = el("div", { className: "waiting" }, el("h3", {}, "No real sessions yet"),
       el("p", {}, "No session of real play with known answers has been added, so there is no real hit rate to show."),
@@ -744,10 +746,10 @@ function drawResults() {
   const group = (g, text) => g.players ? head(`${g.alerted} of ${g.players}`, `${text} (95% range ${pct(100 * g.range[0])} to ${pct(100 * g.range[1])})`) : head("none", `tested: ${text}`);
   real.append(el("p", { className: "quiet" }, `${r.sessions} session${r.sessions === 1 ? "" : "s"} with known answers. The range shows how little a few sessions prove.`),
     el("div", { className: "headline" }, group(r.counter, "counters caught"), group(r.ordinary, "ordinary players wrongly flagged")),
-    r.too_short ? el("p", {}, `Left out of both, watched for under 20 rounds: ${r.too_short}.`) : "",
+    r.too_short ? el("p", {}, `Left out of both, too few rounds for an alert to be possible: ${r.too_short}.`) : "",
     el("h3", {}, "Every player tested"),
     el("div", { className: "scroll", style: "max-height:none" }, el("table", {}, th(["Session"], ["Seat"], ["Really"], ["Read by"], ["Hands", 1], ["Score", 1], ["Alert"]), el("tbody", {}, ...r.rows.map(x => {
-      const wrong = (x.truth === "counter") !== (x.alert_hand != null), short = x.watched < 20;
+      const wrong = (x.truth === "counter") !== (x.alert_hand != null), short = !x.tested;
       return el("tr", {}, el("td", {}, x.date || x.session), el("td", {}, x.seat), el("td", {}, x.truth), el("td", {}, x.entry), num(x.hands), num(x.score.toFixed(0)),
         el("td", {}, (x.alert_hand ? `hand ${x.alert_hand}` : "no") + (short ? ", too short" : wrong ? x.truth === "counter" ? ", missed" : ", false alarm" : "") + (x.cannot_judge ? ", could not judge" : "")));
     })))));

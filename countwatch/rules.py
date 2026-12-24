@@ -20,6 +20,10 @@ class Rules:
     max_bet: int = 5000
 
     def __post_init__(self):
+        for name, default in type(self).__dataclass_fields__.items():
+            value, kind = getattr(self, name), type(default.default)
+            if type(value) is not kind and not (kind is float and type(value) is int):
+                raise ValueError(f"rule {name} cannot be {value!r}")
         if not 1 <= self.decks <= 8:
             raise ValueError("decks must be between 1 and 8")
         if not 0.2 <= self.penetration <= 0.95:

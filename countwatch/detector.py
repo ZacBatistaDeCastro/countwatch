@@ -73,6 +73,7 @@ class Assessment:
     second_hand: int | None = None   # when the second opinion first agreed that this is worth a look
     strong: bool = False             # also crossed the stricter 1-in-1000 line
     enough_evidence: bool = False    # False means "clear" cannot be concluded yet
+    can_alert: bool = False          # enough rounds and bets seen for an alert to be possible
     poor_feed: bool = False          # cards misread or a shuffle missed, so a low score means nothing
     reasons: list[str] = field(default_factory=list)
     evidence: dict[str, float] = field(default_factory=dict)
@@ -135,7 +136,7 @@ class Detector:
         return Assessment(
             log.player, len(X), round(float(s[-1]), 1), alert_hand is not None,
             alert_hand, second_hand, bool(s.max() >= self.strong_line),
-            enough_evidence(rows) and not poor, poor, why,
+            enough_evidence(rows) and not poor, bool(self.enough_hands(X)[-1]), poor, why,
             {n: round(float(v), 3) for n, v in zip(NAMES, X[-1])},
             [round(float(v), 1) for v in s], [int(r) for r in rows[idx, ROUND]])
 

@@ -81,6 +81,7 @@ class Tracker:
         self.first_cards = ""       # stands in for a recording id where there is none
         self.seen: list[np.ndarray] = []                      # before each round: ranks read, per deck left
         self.history: list[dict] = []                         # one summary per round, for display
+        self.after: list[tuple[np.ndarray, float]] = []       # after each round: ranks read, decks not read
         self.warnings: list[dict] = []
         self.recounted: int | None = None                    # last round after which earlier counts were corrected
         self.warned_shoe = -1
@@ -120,6 +121,9 @@ class Tracker:
         self.shoe_rows = [(tc[r], depth, r, dealer) for _, depth, r, dealer in self.shoe_rows]
         for h in self.history:
             h["tc_before"] = tc[h["round"]]
+        for h, (tally, decks) in zip(self.history, self.after):
+            h["running"] = float(tally @ tags)
+            h["tc_after"] = h["running"] / decks
 
     # ------------------------------------------------------------------
     def feed(self, e: dict) -> str | None:
@@ -187,6 +191,7 @@ class Tracker:
     def _leave_out(self, e) -> None:
         for player in e.get("unread", ()):
             self.unread.add((player, self.round))
+            self._log(player).present = True
             self._warn(f"{player} bet chips that could not be read. Rounds like that are left out for {player}.", f"unread {player}")
 
     def _on_card(self, e):
@@ -280,7 +285,7 @@ class Tracker:
                 self._log(player).lost_count = True
             if self.warned_shoe != self.shoe:
                 self.warned_shoe = self.shoe
-                self.warnings.append({"round": rnd, "text": f"{self.count.cards_dealt} cards since the last shuffle, past "
+                self.warnings.append({"round": rnd, "until_shuffle": True, "text": f"{self.count.cards_dealt} cards since the last shuffle, past "
                                       "the cut card. A shuffle was probably missed, or the number of decks is wrong. "
                                       "Nothing is scored until the next shuffle."})
             return self._finish_round(tc, rnd, net, scored=False)
@@ -319,6 +324,7 @@ class Tracker:
         return self._finish_round(self.shoe_rows[-1][0], rnd, net)
 
     def _finish_round(self, tc, rnd, net, scored: bool = True) -> str:
+        self.after.append((np.array(self.count.tally), self.count.decks_unread))
         self.history.append({"round": rnd, "shoe": self.shoe, "tc_before": tc, "tc_after": self.count.true_count,
                              "running": self.count.running, "decks_remaining": self.count.decks_remaining,
                              "bets": {p: sum(s.values()) for p, s in self.pending.items()}, "net": net, "scored": scored})
