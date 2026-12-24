@@ -51,10 +51,13 @@ button.plain { background: none; border-color: transparent; color: var(--ink-2);
 .face { display: inline-grid; place-items: center; width: 29px; height: 38px; border-radius: 3px; background: var(--card); color: var(--card-ink); font-weight: 650; font-size: 17px; }
 .hand small { margin-left: 5px; color: var(--felt-ink); }
 
-.ask { margin: auto 0 10px; padding-top: 12px; }
+.ask { margin: 0 0 10px; padding-top: 12px; }
 .ask b { display: block; font-size: 21px; font-weight: 650; }
 .warn { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--watch); border-radius: 6px; font-size: 14px; }
 .acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; margin-bottom: 7px; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 7px; } .three button { padding: 8px 4px; }
+.keys { position: sticky; bottom: 0; margin-top: auto; padding-bottom: 6px; background: var(--room); }
+button.face { min-height: 44px; width: 40px; height: 44px; padding: 0; border: 0; background: var(--card); color: var(--card-ink); } button.face.picked { box-shadow: 0 0 0 3px var(--focus); }
 .pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .pad button { min-height: 54px; font-size: 20px; font-weight: 650; padding: 0; background: var(--card); color: var(--card-ink); border-color: var(--card); }
 .pad button.other { background: var(--raised); color: var(--ink); border-color: var(--axis); font-size: 16px; font-weight: 400; }
@@ -81,17 +84,19 @@ function add(cards) {
 }
 const unread = cards => cards.includes("?");
 const ruleSet = s => ({ decks: s.decks, penetration: 0.75, dealer_hits_soft_17: s.h17, blackjack_pays: 1.5, double_after_split: true,
-  resplit_aces: true, late_surrender: s.surrender, max_hands: 4, burn_cards: 0, min_bet: s.unit, max_bet: 100 * s.unit });
+  resplit_aces: false, late_surrender: s.surrender, max_hands: 4, burn_cards: 0, min_bet: s.unit, max_bet: 100 * s.unit });
 
 function replay(setup, taps) {
   const seats = Array.from({ length: setup.players }, (_, i) => i + 1), name = s => `P${s}`;
   const events = [{ type: "table_open", table: "home", recording: setup.id, rules: ruleSet(setup) }, { type: "shuffle" },
     ...seats.map(s => ({ type: "player_joined", player: name(s), spot: s }))];
-  const g = { events, phase: "bets", bets: {}, last: {}, hands: [], dealer: [], insured: [], round: 0, shoe: 1, out: 0, seen: {}, turn: null, problem: "" };
+  const g = { events, phase: "bets", bets: {}, last: {}, hands: [], dealer: [], insured: [], round: 0, shoe: 1, out: 0, seen: {}, turn: null, problem: "", log: [], claimed: false };
+  let at = 0, from = 0, now = null;       // the tap being followed, the first event of this round, what this round's taps were
   const emit = (type, more = {}) => events.push({ type, ...more });
   const card = (rank, to, hand) => {
     emit("card", { to, ...(rank === "?" ? {} : { rank }), ...(hand == null ? {} : { hand }) });
     g.out++; g.seen[rank] = (g.seen[rank] || 0) + 1;
+    if (now) now.cards.push({ at, rank, to, hand: hand || 0 });
   };
   const natural = h => !h.split && h.cards.length === 2 && !unread(h.cards) && add(h.cards).total === 21;
   const act = (h, action) => emit("action", { player: name(h.seat), spot: h.seat, hand: h.n, action });
@@ -103,7 +108,7 @@ function replay(setup, taps) {
       const short = n => g.hands.find(h => h.cards.length < n);
       g.turn = short(1) || (g.dealer.length ? short(2) : "dealer") || null;
       if (g.turn) return;
-      g.phase = upcard() === "A" ? "insurance" : value(upcard()) === 10 ? "peek" : "play";
+      g.phase = upcard() === "A" ? "insurance" : upcard() === "?" || value(upcard()) === 10 ? "peek" : "play";
     }
     if (g.phase === "play") {
       for (const h of g.hands) {
@@ -127,23 +132,28 @@ function replay(setup, taps) {
   }
   function finish() {
     emit("round_end");
-    Object.assign(g, { phase: "bets", last: g.bets, before: { hands: g.hands, dealer: g.dealer }, hands: [], dealer: [], insured: [], turn: null, round: g.round + 1 });
+    g.log.push(now); now = null;
+    Object.assign(g, { claimed: false, phase: "bets", last: g.bets, before: { hands: g.hands, dealer: g.dealer }, hands: [], dealer: [], insured: [], turn: null, round: g.round + 1 });
     g.bets = { ...g.last };
   }
   const can = g.can = {
     double: h => h.cards.length === 2 && !h.doubled,
-    split: h => h.cards.length === 2 && !h.doubled && !unread(h.cards) && value(h.cards[0]) === value(h.cards[1])
+    split: h => h.cards.length === 2 && !h.doubled && (unread(h.cards) || value(h.cards[0]) === value(h.cards[1]))
       && g.hands.filter(x => x.seat === h.seat).length < 4,
     surrender: h => setup.surrender && h.cards.length === 2 && !h.split && !h.doubled,
     stand: h => h.cards.length >= 2 && !h.doubled,
   };
 
-  for (const [kind, a, b] of taps) {
+  let shuffled = null;
+  for (at = 0; at < taps.length; at++) {
+    const [kind, a, b] = taps[at];
     const h = g.turn;
     if (["card", "stand", "double", "split", "surrender", "bust"].includes(kind) && (!h || h === "dealer" && kind !== "card")) continue;
     if (kind === "bet") { if (b > 0) g.bets[a] = b; else delete g.bets[a]; }
-    else if (kind === "shuffle") { emit("shuffle"); g.shoe++; g.out = 0; g.seen = {}; }
+    else if (kind === "shuffle") { emit("shuffle"); g.shoe++; g.out = 0; g.seen = {}; shuffled = at; }
     else if (kind === "deal") {
+      from = events.length;
+      now = { deal: at, shuffled, bets: { ...g.bets }, cards: [] }; shuffled = null;
       for (const s of seats) if (g.bets[s]) emit("bet", { player: name(s), spot: s, amount: g.bets[s] });
       emit("deal_start", { round: g.round });
       g.hands = seats.filter(s => g.bets[s]).map(seat => ({ seat, n: 0, cards: [] }));
@@ -164,8 +174,14 @@ function replay(setup, taps) {
     } else if (kind === "bust") h.done = h.bust = true;        // a hand with an unread card went over 21
     else if (kind === "insure") g.insured = g.insured.includes(a) ? g.insured.filter(s => s !== a) : [...g.insured, a];
     else if (kind === "insured") { for (const s of [...g.insured].sort()) emit("insurance", { player: name(s), spot: s }); g.phase = "peek"; }
-    else if (kind === "peek") { g.phase = a ? "dealer" : "play"; if (a) for (const x of g.hands) x.done = true; }
+    else if (kind === "peek") { g.phase = a ? "dealer" : "play"; g.claimed = a; if (a) for (const x of g.hands) x.done = true; }
     else if (kind === "end") finish();
+    else if (kind === "void") {       // a misdeal: the cards were seen, so they count, but nobody played
+      const cards = events.splice(from).filter(e => e.type === "card");
+      for (const { rank } of cards) emit("card", { to: "burn", ...(rank ? { rank } : {}) });
+      shuffled = now.shuffled; now = null;
+      Object.assign(g, { claimed: false, phase: "bets", hands: [], dealer: [], insured: [], turn: null });
+    }
     settle();
   }
   const many = Object.entries(g.seen).find(([r, n]) => r !== "?" && n > 4 * setup.decks);
@@ -173,24 +189,65 @@ function replay(setup, taps) {
   else if (g.out > 52 * setup.decks) g.problem = "More cards than the decks hold. Was a shuffle not entered?";
   return g;
 }
+/* Corrections to a finished round. Each gives the new list of taps, or null if the change would
+   have altered what happened next, because then the later taps would no longer mean the same. */
+function same(setup, before, after, differs) {
+  const [a, b] = [before, after].map(t => replay(setup, t));
+  const plain = g => g.events.filter(e => e.type !== "shuffle").map(e => JSON.stringify({ ...e, rank: undefined, amount: undefined }));
+  const [x, y] = [plain(a), plain(b)];
+  if (a.phase !== b.phase || x.length !== y.length || x.some((e, i) => e !== y[i])) return null;
+  const changed = a.events.filter(e => e.type !== "shuffle").filter((e, i) => { const f = b.events.filter(e => e.type !== "shuffle")[i]; return e.rank !== f.rank || e.amount !== f.amount; });
+  return changed.length <= differs ? after : null;
+}
+const changeCard = (setup, taps, at, rank) => same(setup, taps, taps.map((t, i) => i === at ? ["card", rank] : t), 1);
+function changeBet(setup, taps, round, seat, amount) {
+  const { log, bets } = replay(setup, taps), r = log[round], next = log[round + 1];
+  const later = next ? next.bets[seat] : bets[seat];
+  const out = taps.slice(), end = r.cards.at(-1).at;
+  // Bets stay until changed, so the next round has to be given its own bet again.
+  let close = next ? next.deal : taps.length;
+  out.splice(close, 0, ["bet", seat, later || 0]);
+  out.splice(r.deal, 0, ["bet", seat, amount]);
+  return end < close && amount > 0 ? same(setup, taps, out, 1) : null;
+}
+function changeShuffle(setup, taps, round) {
+  const r = replay(setup, taps).log[round], out = taps.slice();
+  r.shuffled == null ? out.splice(r.deal, 0, ["shuffle"]) : out.splice(r.shuffled, 1);
+  return same(setup, taps, out, 0);
+}
 /* The file `python -m countwatch trial` reads. A round that was not finished is left out. */
 function fileOf(game) {
   const { events } = replay(game.setup, game.taps);
   const end = events.findLastIndex(e => e.type === "round_end");
   const lines = events.slice(0, end + 1);
-  if (Object.keys(game.truth || {}).length) lines.push({ type: "truth", players: game.truth, date: game.date });
+  const played = new Set(lines.filter(e => e.type === "bet").map(e => e.player));
+  const truth = Object.fromEntries(Object.entries(game.truth || {}).filter(([p]) => played.has(p)));
+  if (Object.keys(truth).length) lines.push({ type: "truth", players: truth, date: game.date });
   return lines.map(e => JSON.stringify(e) + "\n").join("");
 }
 /* core:end */
 
-const KEY = "countwatch.recordings";
-let games = [], open = null, asking = null, note = "";
-try { games = JSON.parse(localStorage.getItem(KEY)) || []; } catch { games = []; }
-let kept = true;
+/* Every recording has its own place in storage, so a second tab can't write over it. */
+const KEY = "countwatch.game.";
+let games = [], open = null, asking = null, fixing = null, removing = null, note = "", kept = true;
+function find() {
+  const lost = kept ? [] : games;       // not in storage, so this page has the only copy
+  try {
+    games = Object.keys(localStorage).filter(k => k.startsWith(KEY)).map(k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }).filter(g => g?.setup && g.taps);
+  } catch { games = []; }
+  for (const g of lost) if (!games.some(x => x.setup.id === g.setup.id)) games.push(g);
+  games.sort((a, b) => (a.date + a.time < b.date + b.time ? 1 : -1));
+}
 function keep() {
-  try { localStorage.setItem(KEY, JSON.stringify(games)); kept = true; }
+  try { localStorage.setItem(KEY + open.setup.id, JSON.stringify(open)); kept = true; }
   catch { kept = false; }
 }
+addEventListener("storage", e => {       // the same recording was changed in another tab: follow it
+  if (!e.key?.startsWith(KEY)) return;
+  if (open && e.key === KEY + open.setup.id && e.newValue) { open = JSON.parse(e.newValue); fixing = null; }
+  if (open && e.newValue || !open) { if (!open) find(); draw(); }
+});
+const unkept = () => kept ? null : el("p", { className: "warn", role: "status" }, "This browser is not keeping the recording. Do not close the page before you save the file.");
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) k in node ? node[k] = v : node.setAttribute(k, v);
@@ -202,18 +259,34 @@ const face = r => r === "T" ? "10" : r;
 const player = s => `Player ${s}`;
 const rounds = n => `${n} round${n === 1 ? "" : "s"}`;
 
-function tap(...t) { open.taps.push(t); keep(); draw(); }
-function undo() { open.taps.pop(); keep(); draw(); }
+/* A second touch by accident must not press whatever has just appeared under the thumb. */
+let quiet = 0, before = "", when = 0;
+function tap(...t) {
+  const now = performance.now(), key = JSON.stringify(t);
+  if (now < quiet || key === before && now - when < 220) return;
+  const phase = replay(open.setup, open.taps).phase;
+  open.taps.push(t); keep(); draw();
+  before = key; when = now;
+  if (t[0] === "stand" || replay(open.setup, open.taps).phase !== phase) quiet = now + 350;
+}
+function undo() {
+  const now = performance.now();
+  if (now < quiet || now - when < 220 && before === "undo") return;
+  before = "undo"; when = now;
+  open.taps.pop(); keep(); draw();
+}
 
 function draw() {
   const app = $app();
-  app.className = open && !asking ? "playing" : "";
-  app.replaceChildren(...(asking ? finishing() : open ? playing() : home()));
+  app.className = open && !asking && !fixing ? "playing" : "";
+  app.replaceChildren(...(asking ? finishing() : fixing ? correcting() : open ? playing() : home()).filter(Boolean));
+  if (document.documentElement.scrollHeight > innerHeight) document.querySelector(".seat.now")?.scrollIntoView({ block: "start" });
 }
 const $app = () => document.getElementById("app");
 
 /* First page ------------------------------------------------------ */
 function home() {
+  find();
   const field = (label, input) => el("label", { className: "field" }, el("span", {}, label), input);
   const choose = (options, chosen) => el("select", {}, ...options.map(o => el("option", { value: o, selected: o === chosen }, String(o))));
   const players = choose([1, 2, 3, 4, 5], 2), decks = choose([1, 2, 4, 6, 8], 2);
@@ -224,20 +297,23 @@ function home() {
     const id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
     open = { date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, time: `${pad(now.getHours())}${pad(now.getMinutes())}`, taps: [], truth: {},
       setup: { id, players: Number(players.value), decks: Number(decks.value), unit: Math.min(10000, Math.max(1, Math.round(Number(unit.value)) || 1)), h17: h17.checked, surrender: surrender.checked } };
-    games.unshift(open); note = ""; keep(); draw();
+    games.push(open); note = ""; keep(); draw();
   };
-  return [el("h1", {}, "Record a blackjack game"),
+  return [el("h1", {}, "Record a blackjack game"), unkept(),
     el("p", { className: "quiet", style: "margin-top:6px" }, "Tap in the bets and cards as they are dealt. This page never shows a count or a score, so the test stays blind. Nothing leaves this device until you save the file. ", el("a", { href: "index.html" }, "What is Countwatch?")),
     el("section", {}, field("Players", players), field("Decks", decks), field("Smallest bet", unit),
       field("Dealer hits soft 17", h17), field("Surrender allowed", surrender), button("Start", start, "main wide")),
     games.length > 0 && el("section", {}, el("h2", {}, "Recordings on this device"), ...games.map(g => {
       const played = replay(g.setup, g.taps).round;
-      const remove = button("Delete", e => {
-        if (e.target.dataset.sure) { games = games.filter(x => x !== g); keep(); return draw(); }
-        e.target.dataset.sure = "1"; e.target.textContent = "Delete for good?";
-      }, "plain");
-      return el("div", { className: "item" }, el("div", {}, `${g.date} ${g.time.slice(0, 2)}:${g.time.slice(2)}, ${rounds(played)}`),
-        el("div", { className: "row", style: "margin-top:8px" }, button("Continue", () => { open = g; draw(); }), button("Save file", () => { open = g; asking = true; draw(); }, "", { disabled: !played }), remove));
+      if (removing === g.setup.id) {
+        const yes = button("Yes, delete", () => { try { localStorage.removeItem(KEY + removing); } catch { /* nothing was stored */ } games = games.filter(x => x !== g); removing = null; draw(); }, "", { disabled: true });
+        setTimeout(() => { yes.disabled = false; }, 600);
+        return el("div", { className: "item" }, el("p", {}, `Delete ${rounds(played)} from ${g.date} for good?${g.saved === g.taps.length ? "" : " They have not been saved to a file."}`),
+          el("div", { className: "row spread", style: "margin-top:8px" }, yes, button("Keep", () => { removing = null; draw(); }, "main")));
+      }
+      const remove = button("Delete", () => { removing = g.setup.id; draw(); }, "plain");
+      return el("div", { className: "item" }, el("div", {}, `${g.date} ${g.time.slice(0, 2)}:${g.time.slice(2)}, ${rounds(played)}${played && g.saved !== g.taps.length ? ", not saved to a file yet" : ""}`),
+        el("div", { className: "row", style: "margin-top:8px" }, button("Continue", () => { open = g; removing = null; draw(); }), button("Save file", () => { open = g; asking = true; draw(); }, "", { disabled: !played }), remove));
     }))].filter(Boolean);
 }
 
@@ -250,28 +326,28 @@ function seatRow(label, sub, hands, now) {
       return el("div", { className: "hand" + (h === now && hands.length > 1 ? " now" : "") }, ...h.cards.map(c => el("span", { className: "face" }, face(c))), text ? el("small", {}, text) : null);
     })));
 }
-function pad(allowed) {
-  return el("div", { className: "pad" }, ...["A", "2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K"].map(r => button(face(r), () => tap("card", r), "", { disabled: !allowed })),
-    button("Not seen", () => tap("card", "?"), "other", { disabled: !allowed }), button("Undo", undo, "other", { disabled: !open.taps.length }));
+function pad(allowed, fits = () => true, pick = r => tap("card", r)) {
+  return el("div", { className: "pad" }, ...["A", "2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K"].map(r => button(face(r), () => pick(r), "", { disabled: !allowed || !fits(r) })),
+    button("Not seen", () => pick("?"), "other", { disabled: !allowed }), fixing ? null : button("Undo", undo, "other", { disabled: !open.taps.length }));
 }
 function playing() {
   const g = replay(open.setup, open.taps), { unit, players } = open.setup, share = g.out / (52 * open.setup.decks);
   const top = el("div", { className: "top" }, button("Menu", () => { open = null; draw(); }, "plain"),
     el("span", { className: "quiet" }, `Round ${g.round + 1}, ${g.out} of ${52 * open.setup.decks} cards`),
-    button("Finish", () => { asking = true; draw(); }, "plain", { disabled: !g.round }));
-  const warn = [!kept && "This browser is not keeping the recording. Do not close the page before you save the file.", g.problem].filter(Boolean).map(t => el("p", { className: "warn", role: "status" }, t));
+    button("Finish", () => { asking = true; draw(); }, "plain", { disabled: !g.round && g.phase === "bets" }));
+  const warn = [unkept(), g.problem && el("p", { className: "warn", role: "status" }, g.problem)].filter(Boolean);
   if (g.phase === "bets") return [top, ...warn, ...betting(g, unit, players, share)];
 
   const t = g.turn, isDealer = t === "dealer", seats = [...new Set(g.hands.map(h => h.seat))];
   const table = el("div", { className: "table" }, seatRow("Dealer", "", [{ cards: g.dealer }], isDealer),
     ...seats.map(s => seatRow(player(s), `bet ${g.bets[s]}${g.insured.includes(s) ? ", insured" : ""}`, g.hands.filter(h => h.seat === s), t && t.seat === s ? t : null)));
-  let ask = "", hint = "", acts = [];
+  let ask = "", hint = "", acts = [], first = [];
   if (g.phase === "deal") {
     ask = isDealer ? "Dealer's face-up card" : `${player(t.seat)}: ${t.cards.length ? "second" : "first"} card`;
   } else if (g.phase === "insurance") {
     ask = "Who takes insurance?"; hint = "Tap everyone who does, then go on.";
-    acts = [...seats.map(s => button(player(s), () => tap("insure", s), g.insured.includes(s) ? "on" : "", { "aria-pressed": String(g.insured.includes(s)) })),
-      button(g.insured.length ? "Go on" : "Nobody", () => tap("insured"), "main")];
+    first = seats.map(s => button(player(s), () => tap("insure", s), g.insured.includes(s) ? "on" : "", { "aria-pressed": String(g.insured.includes(s)) }));
+    acts = [button(g.insured.length ? "Go on" : "Nobody", () => tap("insured"), "main")];
   } else if (g.phase === "peek") {
     ask = "Does the dealer have blackjack?"; hint = "If the dealer has not looked yet, tap No.";
     acts = [button("No", () => tap("peek", false), "main"), button("Blackjack", () => tap("peek", true))];
@@ -284,49 +360,84 @@ function playing() {
       g.can.surrender(t) && button("Surrender", () => tap("surrender")), unread(t.cards) && button("Bust", () => tap("bust"))].filter(Boolean);
   } else {
     ask = g.dealer.length < 2 ? "Dealer's hidden card" : "Dealer's next card";
-    if (g.dealer.length < 2) hint = "Tap Not seen if it was never shown.";
+    if (g.dealer.length < 2) hint = g.claimed && g.dealer[0] !== "?" ? "No blackjack after all? Tap Undo." : "Tap Not seen if it was never shown.";
     if (unread(g.dealer)) acts = [button("Dealer is done", () => tap("end"), "main")];
   }
   const cards = !["insurance", "peek"].includes(g.phase);
-  return [top, table, ...warn, el("div", { className: "ask", role: "status" }, el("b", {}, ask), hint ? el("span", { className: "quiet" }, hint) : null),
-    ...(acts.length ? [el("div", { className: "acts" }, ...acts)] : []), pad(cards)];
+  // A dealer with blackjack has an ace and a ten, so nothing else fits under the card on show.
+  const fits = g.claimed && g.dealer.length === 1 && g.dealer[0] !== "?" ? r => (g.dealer[0] === "A") !== (r === "A") && value(r) >= 10 : () => true;
+  return [top, table, ...warn, el("div", { className: "keys" }, el("div", { className: "ask", role: "status" }, el("b", {}, ask), hint ? el("span", { className: "quiet" }, hint) : null),
+    first.length ? el("div", { className: "three" }, ...first) : null, acts.length ? el("div", { className: "acts" }, ...acts) : null, pad(cards, fits))];
 }
 function betting(g, unit, players, share) {
+  const down = Object.values(g.bets);
+  const go = button(down.length ? `Bets are right, deal round ${g.round + 1}` : "Enter a bet first", () => tap("deal"), "main wide", { disabled: !down.length, style: "margin:0 0 7px" });
   const rows = Array.from({ length: players }, (_, i) => i + 1).map(s => {
     const now = g.bets[s] || 0, set = v => tap("bet", s, v), sizes = [1, 2, 3, 4, 6, 8].map(n => n * unit);
     const other = el("input", { type: "number", min: 0, inputMode: "decimal", placeholder: "Other", "aria-label": `${player(s)}, other bet`,
-      value: now && !sizes.includes(now) ? now : "", onchange: e => { const v = Number(e.target.value); if (v >= 0 && v <= 1e6) set(Math.round(v * 100) / 100); } });
-    return el("div", { className: "bet" }, el("div", { className: "row spread" }, el("h2", {}, player(s)), el("span", { className: "quiet" }, now ? `bets ${now}` : "sits out")),
+      value: now && !sizes.includes(now) ? now : "", onchange: e => {
+        // No redraw here: this fires as the next button goes down, and a redraw would take that button away.
+        const v = Math.round(Number(e.target.value) * 100) / 100;
+        if (!(v > 0 && v <= 1e6)) return;
+        open.taps.push(["bet", s, v]); keep();
+        said.textContent = `bets ${v}`; go.disabled = false; go.textContent = `Bets are right, deal round ${g.round + 1}`;
+        for (const b of e.target.parentElement.querySelectorAll("button")) b.className = b.textContent === String(v) ? "on" : "";
+      } });
+    const said = el("span", { className: "quiet" }, now ? `bets ${now}` : "sits out");
+    return el("div", { className: "bet" }, el("div", { className: "row spread" }, el("h2", {}, player(s)), said),
       el("div", { className: "amounts" }, ...sizes.map(v => button(String(v), () => set(v), v === now ? "on" : "", { "aria-pressed": String(v === now) })), other, button("Out", () => set(0), now ? "" : "on")));
   });
   const shown = h => h.cards.map(face).join(" ");
   const last = g.before && el("p", { className: "quiet" }, `Last round: dealer ${shown({ cards: g.before.dealer })}; `
     + [...new Set(g.before.hands.map(h => h.seat))].map(s => `player ${s} ${g.before.hands.filter(h => h.seat === s).map(shown).join(" and ")}`).join("; ") + ".");
-  const down = Object.values(g.bets);
-  return [last, share >= .7 && el("p", { className: "warn", role: "status" }, "About three quarters of the cards are out. Shuffle now, then tap Shuffled."),
-    el("div", {}, ...rows), el("div", { className: "deal" }, button(down.length ? `Bets are right, deal round ${g.round + 1}` : "Enter a bet first", () => tap("deal"), "main wide", { disabled: !down.length, style: "margin:0 0 7px" }),
+  return [last, g.round > 0 && button("Fix an earlier round", () => { fixing = { round: g.round - 1 }; draw(); }, "plain", { style: "align-self:flex-start" }), share >= .7 && el("p", { className: "warn", role: "status" }, "About three quarters of the cards are out. Shuffle now, then tap Shuffled."),
+    el("div", {}, ...rows), el("div", { className: "deal" }, go,
     el("div", { className: "acts", style: "margin:0" }, button("Shuffled", () => tap("shuffle"), "", { disabled: !g.out }), button("Undo", undo, "", { disabled: !open.taps.length })))].filter(Boolean);
+}
+
+/* Correcting an earlier round ------------------------------------- */
+function correcting() {
+  const g = replay(open.setup, open.taps), r = g.log[fixing.round], { round, pick } = fixing;
+  const go = to => { fixing = { round: to }; draw(); };
+  const apply = taps => {
+    if (taps) { open.taps = taps; keep(); fixing = { round }; } else fixing = { round, refused: true };
+    draw();
+  };
+  const hand = (label, sub, to) => el("div", { className: "seat" }, el("div", { className: "who" }, label, sub),
+    el("div", { className: "hands" }, ...r.cards.filter(c => c.to === to).map(c => button(face(c.rank), () => { fixing = { round, pick: c.at }; draw(); }, "face" + (pick === c.at ? " picked" : ""), { "aria-label": `Change ${face(c.rank)}` }))));
+  const bets = Object.entries(r.bets).map(([s, amount]) => el("label", { className: "field" }, `${player(s)}'s bet`, el("input", { type: "number", min: 0, inputMode: "decimal", value: amount,
+    onchange: e => { const v = Math.round(Number(e.target.value) * 100) / 100; if (v > 0 && v <= 1e6 && v !== amount) apply(changeBet(open.setup, open.taps, round, Number(s), v)); } })));
+  return [el("h1", {}, `Round ${round + 1}`),
+    el("div", { className: "row", style: "margin:10px 0" }, button("Earlier", () => go(round - 1), "", { disabled: !round }), button("Later", () => go(round + 1), "", { disabled: round >= g.log.length - 1 }), button("Back to the game", () => { fixing = null; draw(); }, "main")),
+    fixing.refused && el("p", { className: "warn", role: "status" }, "That would change what happened after it, such as who had to act, so the later taps would no longer fit. Nothing was changed."),
+    el("div", { className: "table" }, hand("Dealer", null, "dealer"), ...Object.keys(r.bets).map(s => hand(player(s), null, Number(s)))),
+    pick != null ? el("section", {}, el("p", { style: "margin-bottom:8px" }, "Which card was it?"), pad(true, () => true, rank => apply(changeCard(open.setup, open.taps, pick, rank)))) : el("p", { className: "quiet", style: "margin-top:10px" }, "Tap a card to change it."),
+    el("section", {}, ...bets, el("div", { className: "field" }, el("span", {}, r.shuffled == null && round ? "No shuffle before this round" : "Shuffled before this round"),
+      round ? button(r.shuffled == null ? "Add a shuffle" : "Remove it", () => apply(changeShuffle(open.setup, open.taps, round))) : null))];
 }
 
 /* Saving ----------------------------------------------------------- */
 function finishing() {
-  const g = replay(open.setup, open.taps), seats = [...new Set(g.events.filter(e => e.type === "bet").map(e => e.player))].sort();
-  const known = seats.every(p => open.truth[p]), name = `game-${open.date}-${open.time}`;
+  const g = replay(open.setup, open.taps), end = g.events.findLastIndex(e => e.type === "round_end");
+  const seats = [...new Set(g.events.slice(0, end + 1).filter(e => e.type === "bet").map(e => e.player))].sort();
+  const known = seats.every(p => open.truth[p]), name = `game-${open.date}-${open.time}-${g.round}rounds`;
   const file = (type, ext) => new File([fileOf(open)], name + ext, { type });
   const download = () => {
     const a = el("a", { href: URL.createObjectURL(file("application/x-ndjson", ".jsonl")), download: `${name}.jsonl` });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    open.saved = open.taps.length; keep();
     note = `Saved as ${name}.jsonl, in your downloads.`; draw();
   };
   const text = file("text/plain", ".txt"), sharing = navigator.canShare?.({ files: [text] });
-  return [el("h1", {}, `${rounds(g.round)} recorded`),
-    g.phase !== "bets" && el("p", { className: "warn" }, "The round on the table is not finished, so it is left out of the file."),
+  return [el("h1", {}, `${rounds(g.round)} recorded`), unkept(),
+    g.phase !== "bets" && el("div", { className: "warn" }, el("p", {}, "The round on the table is not finished, so it is left out of the file. If it was a misdeal, void it: the cards you tapped are counted, the bets are not."),
+      button("Void this round", () => { open.taps.push(["void"]); keep(); asking = null; draw(); }, "", { style: "margin-top:8px" })),
     el("section", {}, el("h2", {}, "Who was counting?"),
       el("p", { className: "quiet", style: "margin-top:4px" }, "Fill this in once everyone has said. In a blind test, write down your own guesses first."),
       ...seats.map(p => el("div", { className: "field" }, el("span", {}, player(p.slice(1))), el("div", { className: "row" },
         ...[["counter", "Counter"], ["ordinary", "Ordinary"]].map(([v, label]) => button(label, () => { open.truth[p] === v ? delete open.truth[p] : open.truth[p] = v; note = ""; keep(); draw(); }, open.truth[p] === v ? "on" : "", { "aria-pressed": String(open.truth[p] === v) })))))),
-    el("section", {}, button("Save file", download, "main wide"),
-      sharing && button("Send it to another device", () => navigator.share({ files: [text], title: name }).catch(() => {}), "wide"),
+    el("section", {}, button("Save file", download, "main wide", { disabled: !g.round }),
+      sharing && button("Send it to another device", () => navigator.share({ files: [text], title: name }).then(() => { open.saved = open.taps.length; keep(); }).catch(() => {}), "wide"),
       note && el("p", { className: "warn", role: "status" }, note),
       el("p", { className: "quiet", style: "margin-top:12px" }, known ? "Then, in the project folder on a computer: python -m countwatch trial " + name + ".jsonl"
         : "You can save now and come back for the answers later. The recording stays on this device.")),
@@ -334,7 +445,7 @@ function finishing() {
 }
 
 addEventListener("keydown", e => {
-  if (!open || asking || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select")) return;
+  if (!open || asking || fixing || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select")) return;
   const key = e.key.toLowerCase();
   if (key === "backspace") { e.preventDefault(); return open.taps.length ? undo() : null; }
   const labels = { s: "Stand", d: "Double", p: "Split" };

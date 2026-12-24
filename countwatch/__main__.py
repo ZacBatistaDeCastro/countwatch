@@ -90,6 +90,9 @@ def cmd_trial(a):
     for path in a.events:
         new = trials.score(path, trials.parse_truth(a.truth), a.date, a.entry)
         rows = trials.add(rows, new)
+        if new[0] not in rows:
+            print(f"{path}: an older save of session {new[0]['session']}, which is on file with more hands. Left as it was.\n")
+            continue
         trials.save(rows, a.file)
         for r in new:
             print(f"{r['seat']}, {r['truth']}: score {r['score']:.0f} after {r['hands']} hands, "

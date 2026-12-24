@@ -93,8 +93,11 @@ def score(events_path, truth: dict[str, str] | None = None, date: str = "", entr
 
 
 def add(rows: list[dict], new: list[dict]) -> list[dict]:
-    """Adds a session. The same recording added again replaces its earlier rows."""
+    """Adds a session. The same recording added again replaces its earlier rows, unless it is an
+    older save with fewer hands."""
     again = {r["session"] for r in new}
+    if sum(r["hands"] for r in rows if r["session"] in again) > sum(r["hands"] for r in new):
+        return rows
     return [r for r in rows if r["session"] not in again] + new
 
 

@@ -115,3 +115,48 @@ def test_unread_cards_and_a_round_left_open(tmp_path):
 def test_the_recorder_shows_no_count_and_no_score():
     text = PAGE.read_text(encoding="utf-8")
     assert not re.search(r"HI_LO|running count|true count|fetch\(|XMLHttp|https?://", text)
+
+
+def in_node(tmp_path, code: str, data) -> object:
+    (tmp_path / "x.js").write_text(core() + "\nconst input = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n" + code, encoding="utf-8")
+    done = subprocess.run(["node", str(tmp_path / "x.js")], input=json.dumps(data), capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+ROUND = [["deal"], ["card", "9"], ["card", "8"], ["card", "9"], ["stand"], ["card", "9"]]       # 18 against 17
+
+
+@node
+def test_corrections_change_one_thing_or_nothing(tmp_path):
+    taps = [["bet", 1, 5], *ROUND, ["bet", 1, 10], *ROUND, *ROUND]
+    code = """
+    const s = input.setup, t = input.taps, ev = x => x && replay(s, x).events;
+    const bets = x => ev(x).filter(e => e.type === 'bet').map(e => e.amount);
+    const {log} = replay(s, t);
+    process.stdout.write(JSON.stringify({
+      bet: bets(changeBet(s, t, 0, 1, 40)), last: bets(changeBet(s, t, 2, 1, 40)),
+      card: ev(changeCard(s, t, log[1].cards[0].at, '8')).filter(e => e.type === 'card').map(e => e.rank),
+      refused: changeCard(s, t, log[1].cards[3].at, '2'),
+      shuffles: ev(changeShuffle(s, t, 2)).map(e => e.type).lastIndexOf('shuffle'),
+      back: changeShuffle(s, changeShuffle(s, t, 2), 2)}))"""
+    out = in_node(tmp_path, code, {"setup": setup(PRESETS["home_2d"], 1), "taps": taps})
+    assert out["bet"] == [40, 10, 10] and out["last"] == [5, 10, 40]
+    assert out["card"][4] == "8" and out["card"].count("8") == 4
+    assert out["refused"] is None               # with a 2 the dealer would have had to draw again
+    assert out["shuffles"] > 10 and out["back"] == taps
+
+
+@node
+def test_a_voided_round_counts_its_cards_and_nothing_else(tmp_path):
+    taps = [["bet", 1, 5], *ROUND, ["deal"], ["card", "K"], ["card", "?"], ["void"], *ROUND]
+    got = record(tmp_path, {"setup": setup(PRESETS["home_2d"], 1), "taps": taps, "truth": {"P1": "counter", "P2": "ordinary"}, "date": ""})
+    assert [e.get("rank") for e in got if e.get("to") == "burn"] == ["K", None]
+    assert sum(e["type"] == "bet" for e in got) == sum(e["type"] == "round_end" for e in got) == 2
+    assert got[-1]["players"] == {"P1": "counter"}      # nobody sat at 2
+
+
+def test_an_older_save_does_not_replace_the_full_game(tmp_path):
+    rows = trials.score(PAGE.parents[1] / "data" / "samples" / "demo.jsonl",
+                        {"P1": "ordinary", "P2": "ordinary", "P3": "counter", "P4": "ordinary", "P5": "ordinary"})
+    early = [{**r, "hands": 2} for r in rows]
+    assert trials.add(rows, early) == rows and trials.add(early, rows) == rows

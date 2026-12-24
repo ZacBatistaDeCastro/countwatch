@@ -77,7 +77,7 @@ python redteam/attack.py
 [Open the recorder](https://zacbatistadecastro.github.io/countwatch/record.html) on a phone and tap in the bets and cards while a friend deals. It shows no count and no score, so whoever records can't give anything away. Save the file, then score it and add it to the "Real sessions" results:
 
 ```
-python -m countwatch trial game-2027-01-10-2030.jsonl
+python -m countwatch trial game-2027-01-10-2030-50rounds.jsonl
 ```
 
 [Home testing](docs/HOME_TESTING.md) has a one-evening version and a fair blind test. To watch the scores move as you type instead, run `python -m countwatch live`.

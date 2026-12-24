@@ -12,11 +12,11 @@ You need two friends, 2 decks and chips. One friend counts, the other bets as th
 4. Tap Finish, say who was counting, save the file and move it to the project folder. Then:
 
    ```
-   python -m countwatch trial game-2027-01-10-2030.jsonl
-   python -m countwatch replay game-2027-01-10-2030.jsonl     # watch it on the operator screen
+   python -m countwatch trial game-2027-01-10-2030-50rounds.jsonl
+   python -m countwatch replay game-2027-01-10-2030-50rounds.jsonl     # watch it on the operator screen
    ```
 
-The recorder shows no count and no score. It works out whose turn it is, fills in every hit, and Undo goes back as far as you like. The game is kept on the phone until you delete it, even if the page closes. Tap "Not seen" for a card you missed. After a shuffle, always tap Shuffled: without it nothing can be scored.
+The recorder shows no count and no score. It works out whose turn it is, fills in every hit, and Undo goes back as far as you like. The game stays on the phone if the page closes, but save the file the same evening: some phone browsers clear pages that have not been opened for a week. Tap "Not seen" for a card you missed. After a shuffle, always tap Shuffled: without it the count is wrong for the rest of the game. If you forgot, or tapped a wrong card or bet some rounds ago, "Fix an earlier round" puts it right. A misdealt round can be voided under Finish.
 
 ## The full version
 
@@ -178,7 +178,7 @@ Then open the sealed file and compare. Count every recording, including the ones
 After the sealed file is open, open each recording on the recorder page, fill in who was counting and save it. Then add **every** recording, good or bad:
 
 ```
-python -m countwatch trial game-2027-01-10-2030.jsonl game-2027-01-12-1900.jsonl
+python -m countwatch trial game-2027-01-10-2030-50rounds.jsonl game-2027-01-12-1900-48rounds.jsonl
 python -m countwatch trial session.jsonl --truth P1=counter,P2=ordinary --date 2027-01-15    # typed with `live`
 python -m countwatch trial                    # print the totals
 ```
