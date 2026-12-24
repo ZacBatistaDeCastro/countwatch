@@ -1,0 +1,42 @@
+# footage and stills: never commit people or casino floors
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+footage/
+frames/
+# model weights
+*.pt
+*.pth
+*.onnx
+*.engine
+*.tflite
+weights/
+# secrets
+.env
+.env.*
+*.pem
+*.key
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# generated bulk output
+data/cache/
+*.npz
+!countwatch/second.npz
+.DS_Store
+session*.jsonl
+game*.jsonl
+camera*.jsonl*
+*.seen.jsonl
+*.truth.jsonl
+# tables made by `setup` hold cut-outs of the photos
+table*.json
+results/results.json

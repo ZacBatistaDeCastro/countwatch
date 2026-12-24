@@ -1,0 +1,109 @@
+"""The event format: the one contract between any reader and the detector.
+
+A reader can be the simulator, a person typing, or a camera pipeline. Each
+event is a JSON object; a recording is one event per line (JSONL).
+
+type            fields
+--------------  -----------------------------------------------------------
+table_open      table, rules (see rules.Rules.to_dict), recording?
+                                                       recording is an id that stays the
+                                                       same however often it is saved
+shuffle         none. A new shoe starts; the count resets.
+mid_shoe_start  cards_gone?                            recording begins, or resumes
+                                                       after a gap, inside a shoe
+player_joined   player, spot
+player_left     player
+bet             player, spot, amount, confidence?      sent before deal_start
+deal_start      round, unread?                         bets are closed. unread lists players
+                                                       whose bet was seen but not read
+card            rank | probs | neither, to, hand?, confidence?
+insurance       player, spot                           only when a bet is made
+action          player, spot, hand, action             hit stand double split surrender
+round_end       net?, unread?                          net is {player: chips won or lost}. unread lists
+                                                       players whose stake changed to one not read
+
+card.to is "dealer", "burn" or a spot number. card.rank is one of
+A 2 3 4 5 6 7 8 9 T J Q K. card.probs maps ranks to probabilities. A card that
+was seen but could not be read has neither; send it anyway. card.hand numbers split hands from 0.
+Confidence and probabilities run from 0 to 1.
+`t` (seconds) is optional on every event.
+
+`player` is an identity the casino supplies (seat tracking, loyalty card, or an
+operator). The format does not include names or faces.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Iterable, Iterator
+
+from .count import RANK_INDEX
+
+REQUIRED = {
+    "table_open": ("rules",),
+    "shuffle": (),
+    "mid_shoe_start": (),
+    "player_joined": ("player", "spot"),
+    "player_left": ("player",),
+    "bet": ("player", "spot", "amount"),
+    "deal_start": ("round",),
+    "card": ("to",),
+    "insurance": ("player", "spot"),
+    "action": ("player", "spot", "action"),
+    "round_end": (),
+}
+ACTIONS = ("hit", "stand", "double", "split", "surrender")
+
+
+def _number(x, low: float, high: float) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and low <= x <= high
+
+
+def validate(event: dict) -> dict:
+    """Raise ValueError if an event is malformed, otherwise return it."""
+    kind = event.get("type")
+    if kind not in REQUIRED:
+        raise ValueError(f"unknown event type {kind!r}")
+    missing = [f for f in REQUIRED[kind] if f not in event]
+    if missing:
+        raise ValueError(f"{kind} event is missing {', '.join(missing)}")
+    if kind == "table_open" and not isinstance(event.get("recording", ""), str):
+        raise ValueError("table_open.recording must be text")
+    if kind in ("deal_start", "round_end"):
+        unread = event.get("unread", [])
+        if not isinstance(unread, list) or not all(isinstance(p, str) for p in unread):
+            raise ValueError(f"{kind}.unread must be a list of players")
+    if kind == "card":
+        ranks = list(event.get("probs") or {})
+        if event.get("rank") is not None:
+            ranks.append(event["rank"])
+        for r in ranks:
+            if str(r).upper() not in RANK_INDEX:
+                raise ValueError(f"unknown rank {r!r}")
+        if event["to"] not in ("dealer", "burn") and not isinstance(event["to"], int):
+            raise ValueError("card.to must be 'dealer', 'burn' or a spot number")
+        if not all(_number(p, 0, 1) for p in (event.get("probs") or {}).values()):
+            raise ValueError("card.probs must be between 0 and 1")
+    if event.get("confidence") is not None and not _number(event["confidence"], 0, 1):
+        raise ValueError("confidence must be between 0 and 1")
+    if kind == "bet" and not (_number(event["amount"], 0, 1e9) and event["amount"] > 0):
+        raise ValueError("bet.amount must be a positive number")
+    if kind == "action" and event["action"] not in ACTIONS:
+        raise ValueError(f"unknown action {event['action']!r}")
+    return event
+
+
+def write_jsonl(events: Iterable[dict], path) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        for e in events:
+            f.write(json.dumps(e, separators=(",", ":")) + "\n")
+
+
+def read_jsonl(path) -> Iterator[dict]:
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if line.strip():
+                try:
+                    yield validate(json.loads(line))
+                except ValueError as err:
+                    raise ValueError(f"{path}, line {n}: {err}") from None

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:">
+<link rel="icon" href="data:,">
+<title>Table setup · Countwatch</title>
+<style>
+:root { color-scheme: light dark; --page: #f9f9f9; --surface: #fff; --ink: #191919; --ink-2: #5c5c5c; --line: #e7e7e7; --axis: #c2c2c2;
+  --hover: #f1f1f1; --field: #fff; --note: #fbb315; --bad: #b9282a; --good: #00805f; --focus: #257de0; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #a6a6a6; --line: #303030;
+  --axis: #555; --hover: #242424; --field: #101010; --bad: #ff8583; --good: #2fc79c; --focus: #338ced; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+h1, h2, p, ul { margin: 0; }
+h1 { font-size: 18px; } h2 { font-size: 15px; }
+.quiet { color: var(--ink-2); }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+input, select, button { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--axis); border-radius: 4px; padding: 6px 10px; min-height: 36px; max-width: 100%; }
+input[type=number] { width: 110px; }
+button { cursor: pointer; } button:hover:not(:disabled) { background: var(--hover); } button:disabled { color: var(--ink-2); cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.chips { list-style: none; padding: 0; display: grid; }
+.chips li { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.chips img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; }
+.chips b { min-width: 60px; font-variant-numeric: tabular-nums; } .chips span { flex: 1; }
+.said { min-height: 1.45em; overflow-wrap: anywhere; } .bad { color: var(--bad); } .good { color: var(--good); }
+.pictures { display: flex; flex-wrap: wrap; gap: 8px; } .pictures img { max-width: 100%; max-height: 420px; border-radius: 4px; }
+#problems { padding: 10px 12px; border-left: 3px solid var(--note); background: var(--surface); }
+#problems ul { padding-left: 18px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Set up this table</h1>
+<p class="quiet">Photos stay on this computer. Everything is saved as you go in <span id="file"></span>. Take the photos on the real table, in its usual light.</p></header>
+<div id="problems" role="status" hidden><ul></ul></div>
+
+<section aria-labelledby="h-chips"><h2 id="h-chips">1. Your chips</h2>
+<p class="quiet">One value at a time, with nothing else in the picture. From above: a few chips lying flat, not touching. From the side: a stack of 3 to 10, camera low and looking down only a little (about 20 degrees). Two or three photos of each are better than one.</p>
+<form id="chip"><label>Value <input type="number" name="value" min="0" step="any" required></label>
+<label>Taken <select name="view"><option value="top">from above</option><option value="side">from the side</option></select></label>
+<label>Photos <input type="file" name="photos" accept="image/*" multiple required></label><button>Add</button></form>
+<p class="said" role="status"></p><div class="pictures"></div>
+<ul class="chips" id="list"></ul></section>
+
+<section aria-labelledby="h-deck"><h2 id="h-deck">2. Your deck</h2>
+<p class="quiet">Lay out ace to king of one suit, in any order, not touching. One photo with a red suit and one with a black suit.</p>
+<form id="deck"><label>Photos <input type="file" name="photos" accept="image/*" multiple required></label><button>Check the deck</button></form>
+<p class="said" role="status" id="deck-said"></p><div class="pictures"></div></section>
+
+<section aria-labelledby="h-try"><h2 id="h-try">3. Try it</h2>
+<p class="quiet">Put a bet on the table and take a photo that was not used above.</p>
+<form id="bet"><label>Taken <select name="view"><option value="top">from above</option><option value="side">from the side</option></select></label>
+<label>Photo <input type="file" name="photos" accept="image/*" required></label><button>Read the bet</button></form>
+<p class="said" role="status"></p><div class="pictures"></div></section>
+</main>
+<script>
+const $ = s => document.querySelector(s), plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function shrunk(file) {                       // the browser can often open formats that the program cannot
+  let blob = file;
+  try {
+    const im = await createImageBitmap(file, {imageOrientation: "from-image"}), k = Math.min(1, 3000 / Math.max(im.width, im.height));
+    const c = document.createElement("canvas"); c.width = im.width * k; c.height = im.height * k;
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    blob = await new Promise(r => c.toBlob(r, "image/jpeg", .93)) || file;
+  } catch { /* the program says what is wrong with it */ }
+  return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(blob); });
+}
+async function call(path, body) {
+  let r; const text = body && JSON.stringify(body);
+  if (text && text.length > 24e6) throw Error("This photo is too large. Save it as JPEG first.");
+  try { r = await fetch(path, body && {method: "POST", headers: {"Content-Type": "application/json"}, body: text}); }
+  catch { throw Error("The program does not answer. Is it still running?"); }
+  const d = await r.json(); if (!r.ok) throw Error(d.error); return d;
+}
+function show(t) {
+  $("#file").textContent = t.file;
+  $("#problems").hidden = !t.problems.length;
+  $("#problems ul").replaceChildren(...t.problems.map(p => Object.assign(document.createElement("li"), {textContent: p})));
+  $("#list").replaceChildren(...t.chips.map(c => {
+    const li = document.createElement("li"), im = document.createElement("img"), b = document.createElement("b"), s = document.createElement("span"), x = document.createElement("button");
+    im.src = c.picture; im.alt = ""; b.textContent = c.name;
+    s.textContent = [c.top && plural(c.top, "example") + " from above", c.side && plural(c.side, "example") + " from the side"].filter(Boolean).join(", ");
+    x.textContent = "Remove"; x.setAttribute("aria-label", `Remove ${c.name}`);
+    x.onclick = async () => { x.disabled = true; try { show((await call("/api/remove", {value: c.value})).table); } catch (e) { s.textContent = e.message; x.disabled = false; } };
+    li.append(im, b, s, x); return li;
+  }));
+}
+function form(id, work) {
+  const f = $("#" + id), said = f.nextElementSibling, pictures = said.nextElementSibling, button = f.querySelector("button");
+  const say = (text, kind = "") => { said.textContent = text; said.className = "said " + kind; };
+  f.onsubmit = async e => {
+    e.preventDefault(); button.disabled = true; pictures.replaceChildren();
+    const picture = (src, alt) => pictures.append(Object.assign(document.createElement("img"), {src, alt}));
+    try { await work(f, say, picture); } catch (err) { say(err.message, "bad"); }
+    button.disabled = false;
+  };
+}
+form("chip", async (f, say, picture) => {
+  const value = f.value.valueAsNumber, files = [...f.photos.files], lines = []; let bad = false;
+  for (const [i, file] of files.entries()) {
+    say(`Looking at photo ${i + 1} of ${files.length}…`);
+    try {
+      const d = await call("/api/chip", {value, view: f.view.value, photo: await shrunk(file)});
+      lines.push(`${file.name}: ${plural(d.found, "chip")} found. ${d.notes.join(" ")}`); bad ||= !d.added;
+      picture(d.picture, `${file.name} with the chips that were found marked`); show(d.table);
+    } catch (e) { lines.push(`${file.name}: ${e.message}`); bad = true; }
+  }
+  say(lines.join(" "), bad ? "bad" : "good"); if (!bad) f.value.value = f.photos.value = "";        // so that the next chip is not given this value by mistake
+});
+form("deck", async (f, say, picture) => {
+  say("Reading the cards…");
+  const lines = []; let good = true;
+  for (const file of f.photos.files) {
+    const d = await call("/api/deck", {photos: [await shrunk(file)]});
+    picture(d.pictures[0], `${file.name} with the ranks that were read`); show(d.table);
+    lines.push(`${file.name}: ` + (d.good ? `all 13 ranks of the ${d.suits[0]} suit were read correctly. ${d.replaced}` : d.notes.join(" "))); good &&= d.good;
+  }
+  say(lines.join(" "), good ? "good" : "bad");
+});
+form("bet", async (f, say, picture) => {
+  say("Reading the bet…");
+  const d = await call("/api/bet", {view: f.view.value, photo: await shrunk(f.photos.files[0])}), n = d.stacks.flat().length;
+  picture(d.picture, "The bet with the value of each chip that was read");
+  say(`${plural(n, "chip")}, worth ${d.amount}.` + (d.unknown ? ` ${plural(d.unknown, "chip")} matched none of your photos.` : "") + " " + d.notes.join(" "), d.unknown || d.notes.length ? "bad" : "");
+});
+call("/api/table").then(show, e => { $("#file").textContent = ""; $("#problems").hidden = false; $("#problems ul").textContent = e.message; });
+</script>
+</body>
+</html>

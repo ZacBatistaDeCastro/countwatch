@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Countwatch</title>
+<style>
+/* One dark screen: it sits in a dim surveillance room next to video walls. */
+:root {
+  color-scheme: dark;
+  --room: #161513; --panel: #201e1b; --raised: #2c2925; --line: #38342f; --axis: #5d574e;
+  --ink: #f1ece1; --ink-2: #aea798;
+  --felt: #1c5846; --felt-2: #164839; --felt-line: #5f9683; --felt-ink: #b9d4c8; --rail: #3a2519;
+  --card: #f7f3ea; --card-ink: #1d1b18; --low: #1f6fb0; --high: #b3352a;
+  --bet: #eadfc8; --tc: #7bb8ea; --score: #f0846a; --band: #2f3a35;
+  --alert: #cf3a2b; --watch: #e6a92f; --focus: #7bb8ea;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--room); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1 { font-size: 17px; font-weight: 650; }
+h2 { font-size: 15px; font-weight: 600; }
+.quiet { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.spread { justify-content: space-between; }
+[hidden] { display: none !important; }
+header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#rules { flex: 1 1 260px; }
+.kind { padding: 2px 8px; border: 1px solid var(--axis); border-radius: 3px; }
+main { max-width: 1680px; margin: 0 auto; padding: 12px 16px 24px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+#screen { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 12px; align-items: start; }
+.stage { min-width: 0; }
+.left, .side { display: grid; gap: 12px; min-width: 0; }
+
+button, select, input { font: inherit; color: inherit; }
+button, select { background: var(--raised); border: 1px solid var(--axis); border-radius: 4px; padding: 5px 11px; min-height: 32px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink-2); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: var(--tc); }
+[role=tab] { border-color: transparent; background: none; color: var(--ink-2); }
+[role=tab][aria-selected=true] { background: var(--raised); color: var(--ink); border-color: var(--axis); }
+#play { min-width: 74px; background: var(--ink); color: var(--room); border-color: var(--ink); font-weight: 600; }
+#scrub { flex: 1 1 200px; min-width: 120px; accent-color: var(--ink-2); }
+#place { min-width: 12ch; font-variant-numeric: tabular-nums; }
+
+#felt-box { padding: 0; overflow-x: auto; background: var(--room); border: 0; }
+#felt { display: block; width: 100%; min-width: 620px; }
+#felt text { fill: var(--ink); font-variant-numeric: tabular-nums; }
+#felt .print { fill: var(--felt-line); font: 600 15px Georgia, "Times New Roman", serif; letter-spacing: 3px; }
+#felt .print.fine { font-size: 11px; letter-spacing: 2px; }
+#felt .on-felt { fill: var(--felt-ink); font-size: 13px; }
+#felt .rank { fill: var(--card-ink); font-size: 23px; font-weight: 650; }
+#felt .tag { font-size: 11.5px; font-weight: 600; fill: #77716a; }
+#felt .tag.up { fill: var(--low); } #felt .tag.down { fill: var(--high); }
+#felt .seat { cursor: pointer; }
+#felt .seat .plate { fill: var(--panel); stroke: var(--felt-line); }
+#felt .seat:hover .plate { stroke: var(--ink-2); }
+#felt .seat.selected .plate { stroke: var(--ink); stroke-width: 2; }
+#felt .seat.watch .plate { stroke: var(--watch); stroke-width: 2; }
+#felt .seat.alert .plate { fill: var(--alert); stroke: #ffb4a8; stroke-width: 2; }
+#felt .who { font-size: 15px; font-weight: 650; } #felt .points { font-size: 17px; font-weight: 650; text-anchor: end; }
+#felt .amount { font-size: 13.5px; font-weight: 600; text-anchor: middle; }
+#felt .net { font-size: 13.5px; font-weight: 650; text-anchor: middle; }
+
+#alarm { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 10px 14px; border-radius: 6px; background: var(--alert); color: #fff; }
+@media (min-width: 900px) { .stage { position: relative; } #alarm { position: absolute; inset: auto 0 0; } }
+#alarm strong { font-size: 16px; }
+#alarm span { flex: 1 1 300px; }
+#alarm button { background: #fff; color: #7d1c12; border-color: #fff; font-weight: 600; }
+#warning { padding: 9px 12px; border-radius: 6px; background: #4a3a14; border: 1px solid var(--watch); }
+
+.count { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.count dt { font-size: 12.5px; color: var(--ink-2); }
+.count dd { font-variant-numeric: tabular-nums; font-size: 19px; font-weight: 600; line-height: 1.2; }
+.count .big dd { font-size: 42px; line-height: 1.05; font-weight: 650; }
+.hot dd { color: var(--score); }
+.shoe { height: 8px; margin-top: 12px; border-radius: 2px; background: var(--raised); position: relative; overflow: hidden; }
+.shoe i { position: absolute; inset: 0 auto 0 0; background: var(--ink-2); }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12.5px; font-weight: 500; color: var(--ink-2); padding: 4px 12px 4px 0; border-bottom: 1px solid var(--axis); vertical-align: bottom; }
+td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child > td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+#players { margin-top: 6px; }
+#players tbody tr { cursor: pointer; }
+#players tbody tr:hover, #players tr[aria-current] { background: var(--raised); }
+#players td { vertical-align: middle; } #players td:first-child { padding-left: 8px; }
+.name { border: 0; background: none; padding: 0; min-height: 0; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.state { display: inline-block; min-width: 66px; padding: 1px 6px; border: 1px solid var(--axis); border-radius: 3px; font-size: 12.5px; text-align: center; }
+.state.alert { background: var(--alert); border-color: var(--alert); font-weight: 700; }
+.state.watch { background: var(--watch); border-color: var(--watch); color: #231a04; font-weight: 600; }
+
+.parts { display: grid; grid-template-columns: auto 1fr 4.5ch; gap: 6px 10px; align-items: center; margin: 10px 0 0; }
+.parts dd { font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 12px; background: var(--raised); border-radius: 2px; }
+.bar i { position: absolute; top: 0; bottom: 0; background: var(--score); border-radius: 2px; }
+.bar i.less { background: var(--ink-2); }
+.bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.parts .rule { grid-column: 1 / -1; height: 1px; background: var(--line); }
+.reasons { margin: 10px 0 0; padding-left: 18px; }
+.reasons li + li { margin-top: 5px; }
+.log { list-style: none; margin: 6px 0 0; padding: 0; }
+.log > li { padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.log button { padding: 0; border: 0; background: none; min-height: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; text-align: left; }
+
+.command { flex: 1 1 260px; min-width: 0; padding: 7px 10px; background: var(--room); border: 1px solid var(--axis); border-radius: 4px; font: 15px ui-monospace, Menlo, Consolas, monospace; }
+#said { min-height: 20px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#said.error { font-weight: 600; color: #ffb4a8; }
+pre { margin: 8px 0 0; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--raised); padding: 2px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+
+#chart { position: relative; margin-top: 6px; touch-action: pan-y; }
+#chart svg { display: block; width: 100%; }
+#chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+#chart text.title { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--raised); border: 1px solid var(--axis); border-radius: 4px; padding: 6px 8px; font-size: 12.5px; white-space: nowrap; }
+.key { display: inline-block; width: 12px; height: 0; border-top: 2px solid; margin-right: 6px; vertical-align: middle; }
+.swatch { display: inline-block; width: 14px; height: 10px; background: var(--band); border: 1px solid var(--axis); margin-right: 6px; vertical-align: -1px; }
+.scroll { max-height: 320px; overflow: auto; margin-top: 8px; }
+
+#results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+#results h2 { font-size: 20px; }
+#results h3 { font-size: 14px; font-weight: 600; margin: 22px 0 4px; }
+#results p { max-width: 62ch; margin-top: 6px; }
+.headline { display: flex; flex-wrap: wrap; gap: 12px 36px; margin-top: 16px; }
+.headline b { display: block; font-size: 40px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
+.headline span { display: block; max-width: 26ch; }
+.rate { width: 34%; min-width: 90px; vertical-align: middle; }
+.waiting { margin-top: 16px; padding: 18px; border: 1px dashed var(--axis); border-radius: 6px; }
+
+@media (max-width: 1080px) { #screen, #results { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { main { padding: 8px; } .count .big dd { font-size: 34px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Countwatch</h1>
+  <span class="kind small" id="kind" hidden></span>
+  <span class="quiet small" id="rules"></span>
+  <div class="row" role="tablist" aria-label="View">
+    <button role="tab" id="tab-screen" aria-controls="screen" aria-selected="true">Table</button>
+    <button role="tab" id="tab-results" aria-controls="results" aria-selected="false">Results</button>
+  </div>
+</header>
+<main>
+<div id="screen" role="tabpanel" aria-labelledby="tab-screen">
+  <div class="left">
+    <p id="warning" role="status" hidden></p>
+    <div class="stage">
+      <section class="panel" id="felt-box" aria-label="Table"><svg id="felt" viewBox="0 0 1000 440" role="group"></svg></section>
+      <div id="alarm" role="alert" hidden></div>
+    </div>
+
+    <section class="panel" id="entry" hidden aria-label="Manual entry">
+      <form class="row" id="form">
+        <input class="command" id="command" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="b 1 10   then   1 K 7, 2 5 5, d 6   then   end">
+        <button type="submit">Enter</button>
+        <button type="button" data-command="same">Same bets</button>
+        <button type="button" data-command="end">End round</button>
+        <button type="button" data-command="shuffle">Shuffle</button>
+        <button type="button" data-command="undo" id="undo">Undo</button>
+        <a class="small" href="/api/session.jsonl" download="session.jsonl">Download session</a>
+      </form>
+      <p id="said" role="status"></p>
+      <details><summary>Commands</summary><pre id="help"></pre></details>
+      <p class="quiet small" id="saved"></p>
+    </section>
+
+    <section class="panel row" id="controls" aria-label="Playback">
+      <button id="play">Play</button>
+      <button id="back" aria-label="Back one round">Back</button>
+      <button id="next" aria-label="Forward one round">Next</button>
+      <input type="range" id="scrub" min="0" value="0" aria-label="Round">
+      <span id="place"></span>
+      <label class="quiet small" id="speed-label">Speed
+        <select id="speed">
+          <option value="6">Card by card</option><option value="1.2" selected>1 round a second</option>
+          <option value="0.25">4 rounds a second</option><option value="0.05">20 rounds a second</option>
+        </select>
+      </label>
+      <button id="follow" hidden>Return to live</button>
+    </section>
+
+    <section class="panel" aria-label="Chart">
+      <div class="row spread">
+        <h2 id="chart-title"></h2>
+        <span class="quiet small"><span class="swatch"></span>True count 2 or more: when a counter would raise</span>
+        <label class="quiet small">Rounds
+          <select id="span"><option value="0">All</option><option value="200">Last 200</option><option value="60">Last 60</option></select>
+        </label>
+      </div>
+      <div id="chart"></div>
+      <details id="figures"><summary>Same figures as a table</summary><div class="scroll"><table>
+        <thead><tr><th class="num">Round</th><th class="num">Bet</th><th class="num">True count before</th><th class="num">Win or loss</th><th class="num">Score</th></tr></thead>
+        <tbody></tbody></table></div></details>
+    </section>
+  </div>
+
+  <div class="side">
+    <section class="panel" aria-label="Count">
+      <dl class="count" id="tiles"></dl>
+      <div class="shoe" id="shoe" role="img"><i></i></div>
+    </section>
+    <section class="panel" aria-label="Players">
+      <div class="row spread"><h2>Players</h2>
+        <label class="small" id="truth-label" hidden><input type="checkbox" id="truth"> Show the answers</label></div>
+      <table id="players">
+        <thead><tr><th>State</th><th>Player</th><th class="num">Bet</th><th class="num">Hands</th><th class="num">Score</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="quiet" id="no-players" hidden>No one has bet yet.</p>
+    </section>
+    <section class="panel" aria-label="Reasons">
+      <h2 id="why-title"></h2>
+      <p class="quiet small" id="why-note"></p>
+      <dl class="parts" id="parts"></dl>
+      <ul class="reasons" id="why"></ul>
+    </section>
+    <section class="panel" aria-label="Alert log">
+      <h2>Alert log</h2>
+      <p class="quiet small" id="no-alerts"></p>
+      <ol class="log" id="log"></ol>
+    </section>
+    <p class="quiet small" id="foot"></p>
+  </div>
+</div>
+<div id="results" role="tabpanel" aria-labelledby="tab-results" hidden>
+  <section class="panel" id="real" aria-label="Real sessions"></section>
+  <section class="panel" id="simulated" aria-label="Simulated players"></section>
+</div>
+</main>
+
+<script type="application/json" id="session">__SESSION_DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+/* `pos` is the round on screen. While its cards are being dealt, `step` is how many
+   steps have been shown; null means the round is over and its scores are known. */
+let data, pos = -1, step = null, selected = null, following = true, timer = null, hover = null;
+let said = "", failed = false;
+const typed = []; let recall = 0;
+
+const own = (o, k) => o && Object.hasOwn(o, k) ? o[k] : undefined;
+const signed = (v, d = 1) => {
+  const text = Math.abs(v).toFixed(d);
+  return (Number(text) === 0 ? "" : v > 0 ? "+" : "\u2212") + text;
+};
+const running = v => signed(v, Number.isInteger(v) ? 0 : 1);
+const money = v => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in node ? node[k] = v : node.setAttribute(k, v);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+function mark(tag, attrs, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function load(next) {
+  data = next;
+  const index = new Map(data.rounds.map((r, i) => [r.round, i]));
+  for (const p of data.players) p.at = p.rounds.map(r => index.get(r));
+  if (!data.players.some(p => p.player === selected)) {
+    const top = data.mode === "manual" ? data.players[0]
+      : data.players.reduce((a, b) => a && a.score >= b.score ? a : b, null);
+    selected = top ? top.player : null;
+  }
+  const last = data.rounds.length - 1;
+  if (following || pos > last) pos = last;
+}
+
+/* Everything known about a player once round index `i` has finished. */
+function asOf(p, i) {
+  let k = p.at.length - 1;
+  while (k >= 0 && p.at[k] > i) k--;
+  const crossed = p.alert_hand != null && p.alert_hand - 1 <= k ? p.alert_hand - 1 : null;
+  const score = k >= 0 ? p.scores[k] : null;
+  const blind = i >= 0 && data.rounds.slice(0, i + 1).some(r => !r.scored && own(r.bets, p.player) != null);
+  const state = crossed != null ? "alert" : k + 1 < data.min_hands ? blind ? "can't judge" : "early"
+    : score >= data.watch_line || p.second_hand != null && p.second_hand - 1 <= k ? "watch" : blind || p.poor.includes(k) ? "can't judge" : p.enough_from != null && k >= p.enough_from ? "no sign" : "early";
+  return { k, score, state, hands: k + 1, crossed, reasons: k >= 0 ? why(p, k) : [] };
+}
+const why = (p, k) => p.reason_log[k].map(i => data.reason_text[i]);
+const stateTag = s => el("span", { className: "state " + s }, s === "alert" ? "ALERT" : s);
+const live = () => data.mode === "manual" && following;
+const number = i => data.rounds[i].round + 1;
+/* The last round whose scores are known. Nothing on the screen uses a later one. */
+const known = () => step == null ? pos : pos - 1;
+
+/* What lies on the table now, from the live feed or from the replayed steps. */
+const VALUE = r => r === "A" ? 11 : "TJQK".includes(r) ? 10 : Number(r);
+const TAG = r => r === "?" ? null : "23456".includes(r) ? 1 : "TJQKA".includes(r) ? -1 : 0;
+function total(cards) {
+  if (!cards.length || cards.includes("?")) return "";
+  let sum = 0, aces = 0;
+  for (const c of cards) { sum += VALUE(c); aces += c === "A"; }
+  while (sum > 21 && aces) { sum -= 10; aces--; }
+  return sum > 21 ? `${sum} bust` : cards.length === 2 && sum === 21 ? "21" : String(sum);
+}
+function onTable() {
+  if (live()) {
+    const now = data.live;
+    return { dealer: now.dealer.cards.map(clean), running: now.running, tc: now.true_count, decks: now.decks_remaining,
+      spots: now.spots.map(s => ({ ...s, hands: s.hands.map(h => ({ cards: h.cards.map(clean), note: h.note })) })) };
+  }
+  const r = data.rounds[pos];
+  if (!r) return { dealer: [], running: 0, tc: 0, decks: data.rules.decks, spots: [] };
+  const all = data.deals ? data.deals[pos] : [], shown = step == null ? all : all.slice(0, step);
+  const spots = new Map(), dealer = [];
+  const before = data.rounds[pos - 1], same = before && before.shoe === r.shoe;
+  let count = same ? before.running : 0, tc = r.tc_before;
+  const hand = (s, h) => (s.hands[h] ??= { cards: [], note: "" });
+  const sitters = new Map();        // who sits where, for a round in which a bet was missed
+  for (const round of data.deals || []) for (const s of round) if (s[0] === "bet" && s[1] != null && !sitters.has(s[1])) sitters.set(s[1], s[2]);
+  let decks = all.find(s => s[0] === "card")?.[6] ?? data.rules.decks;
+  for (const [kind, a, b, c, d, e, f] of shown) {
+    if (kind === "bet") { if (a != null) spots.set(a, { insured: false, hands: [], ...spots.get(a), spot: a, player: b, bet: c, unread: c == null }); }
+    else if (kind === "card") {
+      count = d; tc = e; decks = f;
+      if (a === "dealer") dealer.push(c);
+      else if (a !== "burn") {
+        if (!spots.has(a)) spots.set(a, { spot: a, player: sitters.get(a) ?? `Spot ${a}`, bet: null, unread: true, insured: false, hands: [] });
+        hand(spots.get(a), b).cards.push(c);
+      }
+    } else if (kind === "act" && spots.has(a)) {
+      const s = spots.get(a);
+      if (c === "split") hand(s, s.hands.length).cards.push(hand(s, b).cards.pop());
+      else if (c === "double" || c === "surrender") hand(s, b).note = c === "double" ? "doubled" : "surrendered";
+    } else if (kind === "ins" && spots.has(a)) spots.get(a).insured = true;
+  }
+  if (step == null) { count = r.running; tc = r.tc_after; }
+  return { dealer, running: count, tc, decks: step == null ? r.decks_remaining : decks, spots: [...spots.values()] };
+}
+const clean = c => c === "10" ? "T" : String(c).toUpperCase();
+
+function draw() {
+  const manual = data.mode === "manual";
+  const now = onTable(), i = known(), r = data.rounds[i];
+  $("title").textContent = data.demo ? "Countwatch" : "Countwatch: " + (manual ? "manual entry" : `replay of ${data.source}`);
+  document.title = $("title").textContent;
+  $("kind").hidden = !data.demo;
+  $("kind").textContent = "Simulated game: every player and card is made up";
+  const t = data.rules;
+  $("rules").textContent = [
+    data.table && !manual ? `Table ${data.table}` : null, `${t.decks} deck${t.decks > 1 ? "s" : ""}`,
+    t.late_surrender ? "surrender" : "no surrender", `bets ${money(t.min_bet)} to ${money(t.max_bet)}`,
+  ].filter(Boolean).join(", ");
+
+  const tile = (k, v, cls = "") => el("div", { className: cls }, el("dt", {}, k), el("dd", {}, v));
+  const shoe = live() ? data.live.shoe : data.rounds[pos]?.shoe ?? 1;
+  $("tiles").replaceChildren(tile("Running count", running(now.running), "big"),
+    tile("True count, per deck left", signed(now.tc), "big" + (now.tc >= 2 ? " hot" : "")),
+    tile("Shoe", String(shoe)), tile("Decks left", now.decks.toFixed(1)));
+  const gone = Math.max(0, Math.min(1, 1 - now.decks / t.decks));
+  $("shoe").firstElementChild.style.width = `${100 * gone}%`;
+  $("shoe").setAttribute("aria-label", `${Math.round(100 * gone)}% of the shoe dealt`);
+
+  const warned = r && (data.warnings || []).filter(w => w.round <= r.round && r.round - w.round < 15).pop();
+  const notes = [];
+  if (r && !r.scored) notes.push("A shuffle was probably missed. Nothing is scored until the next one.");
+  else if (warned) notes.push(`Round ${warned.round + 1}: ${warned.text}`);
+  if (r && data.recounted != null && r.round < data.recounted) notes.push(`After round ${data.recounted + 1} a misread card rank was corrected. This earlier round shows the corrected count and scores, not what was on the screen then.`);
+  $("warning").hidden = !notes.length;
+  $("warning").textContent = notes.join(" ");
+
+  drawFelt(now, i);
+  drawControls(manual);
+  if (manual) drawEntry();
+  drawPlayers(now, i);
+  drawReasons(i);
+  drawAlerts(i);
+  drawChart();
+  if ($("figures").open) drawFigures();
+  $("foot").textContent = `Alert line ${data.alert_line}, watch from ${data.watch_line}. "Early" means too few hands or shoes to judge. "Can't judge" means the feed has faults, so a low score means nothing. `
+    + `"No sign" does not clear anyone. A score is a reason for a person to look, not proof, and counting is legal.`;
+}
+
+const CHIPS = [[1000, "#d9a520"], [500, "#6d4a94"], [100, "#26282b"], [25, "#2f8257"], [5, "#b03a35"], [1, "#d8d2c4"]];
+function chipStack(amount) {
+  const out = [];
+  for (const [value, colour] of CHIPS) while (amount >= value && out.length < 8) { out.push(colour); amount -= value; }
+  return out;
+}
+function card(rank, x, y) {
+  const g = mark("g", { transform: `translate(${x} ${y})` }), t = TAG(rank);
+  g.append(mark("rect", { width: 42, height: 58, rx: 4, fill: "var(--card)", stroke: "#0006" }),
+    mark("text", { x: rank === "T" ? 4 : 7, y: 24, class: "rank", ...(rank === "T" ? { textLength: 24, lengthAdjust: "spacingAndGlyphs" } : {}) }, rank === "T" ? "10" : rank));
+  if (t != null) g.append(mark("text", { x: 7, y: 48, class: "tag" + (t > 0 ? " up" : t < 0 ? " down" : "") }, t ? signed(t, 0) : "0"));
+  return g;
+}
+function fan(cards, middle, y, room) {
+  const gap = cards.length > 1 ? Math.min(27, (room - 42) / (cards.length - 1)) : 0;
+  const left = middle - (42 + gap * (cards.length - 1)) / 2;
+  return cards.map((c, i) => card(c, left + i * gap, y));
+}
+/* The table as the ceiling camera sees it: dealer at the top, first seat on the right. */
+function drawFelt(now, i) {
+  const svg = $("felt"), focused = document.activeElement?.dataset?.seat;
+  const add = (...a) => { const n = mark(...a); svg.append(n); return n; };
+  svg.replaceChildren();
+  svg.setAttribute("aria-label", `Dealer shows ${now.dealer.join(" ") || "no cards"}. Running count ${running(now.running)}.`);
+  add("path", { d: "M20 6H980V215C980 360 770 438 500 438S20 360 20 215Z", fill: "var(--rail)" });
+  add("path", { d: "M36 6H964V213C964 348 760 422 500 422S36 348 36 213Z", fill: "var(--felt)" });
+  add("path", { d: "M36 6H964V20H36Z", fill: "var(--felt-2)" });
+  add("path", { id: "arc", d: "M190 92Q500 176 810 92", fill: "none" });
+  const pays = data.rules.blackjack_pays === 1.5 ? "3 TO 2" : data.rules.blackjack_pays === 1.2 ? "6 TO 5" : `${data.rules.blackjack_pays} TO 1`;
+  for (const [text, dy, cls] of [[`BLACKJACK PAYS ${pays}`, 0, "print"], [`DEALER ${data.rules.dealer_hits_soft_17 ? "HITS" : "STANDS ON"} SOFT 17`, 19, "print fine"]]) {
+    const p = add("text", { dy, "text-anchor": "middle", class: cls }), on = mark("textPath", { href: "#arc", startOffset: "50%" }, text);
+    p.append(on);
+  }
+  svg.append(...fan(now.dealer, 500, 28, 260));
+  const dealt = total(now.dealer);
+  add("text", { x: 500, y: 102, "text-anchor": "middle", class: "on-felt" }, now.dealer.length ? `Dealer ${dealt}` : "Dealer");
+
+  const seats = data.players.map(p => p.player);
+  const spots = now.spots.length ? now.spots : [];
+  const highest = Math.max(...spots.map(s => s.spot), seats.length, 3);
+  const r = data.rounds[pos];
+  for (const s of spots) {
+    const at = highest === 1 ? 0 : 1 - 2 * (s.spot - 1) / (highest - 1);
+    const x = 500 + (highest > 5 ? 398 : 384) * at, y = 192 - 62 * at * at, room = Math.min(780 / highest, 170);
+    const p = data.players.find(q => q.player === s.player), state = p ? asOf(p, i) : null;
+    const g = add("g", { class: `seat ${state?.state === "alert" ? "alert" : state?.state === "watch" ? "watch" : ""}${s.player === selected ? " selected" : ""}`,
+      tabindex: 0, role: "button", "data-seat": s.player,
+      "aria-label": `${s.player}, spot ${s.spot}, bet ${s.unread ? "unread" : s.bet ?? "none"}, score ${state?.score == null ? "not yet" : state.score.toFixed(0)}` });
+    const hands = s.hands.filter(h => h && h.cards.length), each = room / Math.max(hands.length, 1);
+    hands.forEach((h, k) => {
+      const middle = x + (k - (hands.length - 1) / 2) * each;
+      const size = Math.min(1, (each - 5) / (42 + 18 * (h.cards.length - 1)));      // smaller cards for split hands at a full table
+      const cards = mark("g", { transform: `translate(${middle} ${y + 58 * (1 - size)}) scale(${size})` });
+      cards.append(...fan(h.cards, 0, 0, (each - 5) / size));
+      g.append(cards);
+      g.append(mark("text", { x: middle, y: y + 74, "text-anchor": "middle", class: "on-felt" }, [total(h.cards).replace(hands.length > 2 ? " bust" : "", ""), hands.length === 1 ? h.note : ""].filter(Boolean).join(" ")));
+    });
+    g.append(mark("ellipse", { cx: x, cy: y + 102, rx: 21, ry: 17, fill: "none", stroke: "var(--felt-line)", "stroke-width": 1.5 }));
+    const stack = s.bet == null ? [] : chipStack(s.bet).reverse();
+    stack.forEach((c, k) => g.append(mark("ellipse", { cx: x, cy: y + 106 - 3.4 * k, rx: 14, ry: 9, fill: c, stroke: "#f3ede0", "stroke-width": 1.3, "stroke-dasharray": "5 3.5" })));
+    if (s.bet != null || s.unread) g.append(mark("text", { x: x - 28, y: y + 107, class: "amount", style: "text-anchor:end" }, s.unread ? "unread" : money(s.bet)));
+    const net = step == null && !live() && r ? own(r.net, s.player) : null;
+    if (net) g.append(mark("text", { x: x + 28, y: y + 107, class: "net", style: "text-anchor:start" }, (net > 0 ? "+" : "\u2212") + money(Math.abs(net))));
+    else if (s.insured) g.append(mark("text", { x: x + 26, y: y + 107, class: "on-felt" }, "insured"));
+    const w = Math.min(room - 6, 124), py = y + 126, score = state?.score ?? 0;
+    g.append(mark("rect", { x: x - w / 2, y: py, width: w, height: 42, rx: 5, class: "plate" }),
+      mark("text", { x: x - w / 2 + 9, y: py + 21, class: "who" }, live() ? `${s.spot} ${s.player}`.slice(0, 12) : s.player.slice(0, 10)),
+      mark("text", { x: x + w / 2 - 9, y: py + 22, class: "points" }, state?.score == null ? "\u2013" : state.score.toFixed(0)));
+    const bar = w - 18, bx = x - bar / 2;
+    g.append(mark("rect", { x: bx, y: py + 29, width: bar, height: 5, rx: 1, fill: state?.state === "alert" ? "#8f2116" : "var(--line)" }),
+      mark("rect", { x: bx, y: py + 29, width: bar * score / 100, height: 5, rx: 1, fill: state?.state === "alert" ? "#fff" : score >= data.watch_line ? "var(--watch)" : "var(--ink-2)" }),
+      mark("path", { d: `M${bx + bar * data.alert_line / 100} ${py + 27}v9`, stroke: "var(--ink)", "stroke-width": 1.5 }));
+    const pick = () => { selected = s.player; draw(); };
+    g.addEventListener("click", pick);
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pick(); } });
+    if (focused === s.player) g.focus();
+  }
+}
+
+function drawControls(manual) {
+  const n = data.rounds.length;
+  $("controls").hidden = manual && !n;
+  for (const id of ["play", "speed-label"]) $(id).hidden = manual;
+  $("play").textContent = timer ? "Pause" : "Play";
+  $("back").disabled = pos <= 0;
+  $("next").disabled = pos >= n - 1 && step == null;
+  $("scrub").max = Math.max(n - 1, 0);
+  $("scrub").value = Math.max(pos, 0);
+  $("scrub").setAttribute("aria-valuetext", n ? `Round ${number(pos)}` : "No rounds");
+  $("place").textContent = n ? `Round ${number(pos)} of ${number(n - 1)}` : "No rounds";
+  $("follow").hidden = !manual || following;
+}
+
+function drawEntry() {
+  $("entry").hidden = false;
+  $("said").textContent = said;
+  $("said").className = failed ? "error" : "";
+  $("help").textContent = data.help;
+  $("saved").textContent = data.saved_to ? `Saving to ${data.saved_to}` : "Not saved to a file. Use Download session to keep it.";
+  $("undo").disabled = !data.live.can_undo;
+}
+
+function drawPlayers(now, i) {
+  const rows = data.players.map(p => {
+    const s = asOf(p, i), down = now.spots.filter(x => x.player === p.player && x.bet != null);
+    const truth = $("truth").checked && own(data.truth, p.player);
+    const row = el("tr", {},
+      el("td", {}, stateTag(s.state)),
+      el("td", {}, el("button", { className: "name", type: "button" }, p.player),
+        truth ? el("div", { className: "quiet small" }, truth) : null),
+      el("td", { className: "num" }, down.length ? money(down.reduce((a, x) => a + x.bet, 0)) : now.spots.some(x => x.player === p.player && x.unread) ? "unread" : "none"),
+      el("td", { className: "num" }, String(s.hands)),
+      el("td", { className: "num" }, s.score == null ? "\u2013" : s.score.toFixed(0)));
+    if (p.player === selected) row.setAttribute("aria-current", "true");
+    row.addEventListener("click", () => { selected = p.player; draw(); });
+    return row;
+  });
+  const focused = document.activeElement?.classList.contains("name") ? document.activeElement.textContent : null;
+  $("players").tBodies[0].replaceChildren(...rows);
+  if (focused != null) [...document.querySelectorAll(".name")].find(b => b.textContent === focused)?.focus();
+  $("players").hidden = !rows.length;
+  $("no-players").hidden = rows.length > 0;
+  $("truth-label").hidden = !data.truth;
+}
+
+const current = () => data.players.find(p => p.player === selected);
+
+const PARTS = [["Bets follow the count"], ["More money at good counts"], ["Joins and leaves with it"], ["Plays follow the count"], ["Mistakes"]];
+function drawReasons(i) {
+  const p = current();
+  $("why-title").textContent = p ? `Why ${p.player} has this score` : "Why this score";
+  const s = p && asOf(p, i), list = s ? s.reasons : [];
+  $("why-note").textContent = !s || s.k < 0 ? "No finished hands yet." : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. Evidence adds up on the right and must pass the mark.`;
+  $("parts").hidden = !s || s.k < 0;
+  if (s && s.k >= 0) {
+    const parts = p.parts[s.k], need = p.needed[s.k], sum = parts.reduce((a, b) => a + b, 0);
+    const scale = 8, zero = 25, width = v => Math.min(Math.abs(v) / scale, 1) * (v < 0 ? zero : 100 - zero);
+    const bar = (v, line) => {
+      const fill = el("i", { className: v < 0 ? "less" : "" }), w = width(v);
+      fill.style.left = `${v < 0 ? zero - w : zero}%`; fill.style.width = `${w}%`;
+      const box = el("dd", { className: "bar" }, fill);
+      if (line != null) { const m = el("b"); m.style.left = `${zero + width(line)}%`; box.append(m); }
+      return box;
+    };
+    $("parts").replaceChildren(...PARTS.flatMap(([label], k) => [el("dt", {}, label), bar(parts[k]), el("dd", { className: "num" }, signed(parts[k]))]),
+      el("div", { className: "rule" }), el("dt", {}, "Total"), bar(sum, need), el("dd", { className: "num" }, signed(sum)));
+    $("why-note").textContent = s.hands < data.min_hands ? `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. No alert is possible before ${data.min_hands} scored hands.`
+      : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. An alert needs a total of ${need.toFixed(1)}, the mark on the last bar.`;
+  }
+  $("why").replaceChildren(...list.map(t => el("li", {}, t)));
+}
+
+let logged = "";
+function drawAlerts(i) {
+  const alerts = data.players.filter(p => asOf(p, i).crossed != null)
+    .map(p => ({ p, k: p.alert_hand - 1, at: p.at[p.alert_hand - 1] })).sort((a, b) => b.at - a.at);
+  $("no-alerts").textContent = alerts.length ? "Newest first, with the first reason at that moment" : i >= 0 ? `None up to round ${number(i)}.` : "None yet.";
+  const key = JSON.stringify(alerts.map(a => [a.p.player, a.at, why(a.p, a.k)]));
+  if (key === logged) return;      // keeps screen readers from repeating the log
+  logged = key;
+  const top = alerts[0];
+  $("alarm").hidden = !top;
+  if (top) {
+    const go = el("button", { type: "button" }, "Show the evidence");
+    go.addEventListener("click", () => { selected = top.p.player; seek(top.at); });
+    $("alarm").replaceChildren(el("strong", {}, `Alert: ${top.p.player}, round ${number(top.at)}`), el("span", {}, why(top.p, top.k)[0] || "Score above the alert line."), go);
+  }
+  $("log").replaceChildren(...alerts.map(({ p, k, at }) => {
+    const go = el("button", { type: "button" }, `Round ${number(at)}: ${p.player}`);
+    go.addEventListener("click", () => { selected = p.player; seek(at); });
+    return el("li", {}, go, el("div", { className: "quiet small" }, `Score ${p.scores[k].toFixed(0)} after ${k + 1} hands`),
+      el("div", { className: "small" }, why(p, k)[0] || ""));
+  }));
+}
+
+function steps(max, count) {
+  const raw = max / count, size = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map(m => m * size).find(s => s >= raw);
+}
+
+let geometry = null;
+function drawChart() {
+  const box = $("chart"), p = current();
+  $("chart-title").textContent = p ? `${p.player}: bets against the count` : "Bets against the count";
+  const n = data.rounds.length;
+  if (!p || !n) { geometry = null; box.replaceChildren(el("p", { className: "quiet" }, "The chart starts after the first round.")); return; }
+
+  if (known() < 0) { geometry = null; box.replaceChildren(el("p", { className: "quiet" }, "The chart starts after the first round.")); return; }
+  const width = Math.max(box.clientWidth, 280), left = 44, right = 12;
+  const span = Number($("span").value);
+  const from = span ? Math.max(0, Math.min(pos - span + 1, n - span)) : 0;
+  const to = span ? Math.min(n - 1, from + span - 1) : n - 1;
+  const slot = (width - left - right) / Math.max(to - from + 1, 12);
+  const x = i => left + (i - from + .5) * slot;
+  const last = Math.min(known(), to);
+  const seen = data.rounds.slice(from, last + 1);
+  const bets = data.rounds.map(r => own(r.bets, p.player) ?? null);
+  const topBet = Math.max(...bets.slice(from, to + 1).map(b => b || 0), 1);
+  const betStep = steps(topBet, 2), betMax = Math.ceil(topBet / betStep) * betStep;
+  const tcs = data.rounds.slice(from, to + 1).map(r => r.tc_before);
+  const tcStep = Math.max(1, steps(Math.max(...tcs.map(Math.abs), 3), 2));
+  const tcMax = Math.ceil(Math.max(...tcs, 2) / tcStep) * tcStep, tcMin = Math.floor(Math.min(...tcs, -1) / tcStep) * tcStep;
+  const range = (a, b, s) => Array.from({ length: Math.round((b - a) / s) + 1 }, (_, i) => a + i * s);
+
+  const panels = [
+    { title: "Bet", top: 20, height: 74, min: 0, max: betMax, ticks: range(0, betMax, betStep), label: money },
+    { title: "True count before the deal", top: 120, height: 74, min: tcMin, max: tcMax, ticks: range(tcMin, tcMax, tcStep), label: v => signed(v, 0) },
+    { title: "Score", top: 220, height: 62, min: 0, max: 100, ticks: [0, 100], label: String },
+  ];
+  for (const a of panels) a.y = v => a.top + a.height * (1 - (v - a.min) / (a.max - a.min));
+  const bottom = 282, height = 304;
+  const svg = mark("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img",
+    "aria-label": `Bet, true count and score for each round up to round ${number(known())}. The table below has the figures.` });
+  const add = (...a) => svg.append(mark(...a));
+
+  for (let j = 0; j < seen.length; j++) {
+    const first = j;
+    while (j < seen.length && seen[j].tc_before >= 2) j++;
+    if (j > first) for (const a of panels.slice(0, 2)) {
+      add("rect", { x: x(from + first) - slot / 2, y: a.top, width: (j - first) * slot, height: a.height, fill: "var(--band)" });
+    }
+  }
+  for (const a of panels) {
+    add("text", { x: left, y: a.top - 7, class: "title" }, a.title);
+    for (const v of a.ticks) {
+      const base = v === 0;
+      add("line", { x1: left, x2: width - right, y1: a.y(v), y2: a.y(v), stroke: base ? "var(--axis)" : "var(--line)" });
+      add("text", { x: left - 6, y: a.y(v) + 4, "text-anchor": "end" }, a.label(v));
+    }
+  }
+  seen.forEach((r, j) => {
+    if (j && r.shoe !== seen[j - 1].shoe) {
+      const at = x(from + j) - slot / 2;
+      for (const a of panels) add("line", { x1: at, x2: at, y1: a.top, y2: a.top + 5, stroke: "var(--ink-2)" });
+    }
+  });
+  add("text", { x: width - right, y: 13, "text-anchor": "end" }, width > 480 ? "Ticks at the top edge mark a new shoe" : "Top ticks: new shoe");
+
+  const [betY, tcY, scoreY] = panels.map(a => a.y);
+  let step = "", wash = "", open = false;
+  for (let i = from; i <= last; i++) {
+    if (bets[i] == null) { if (open) wash += `V${betY(0)}Z`; open = false; continue; }
+    const a = x(i) - slot / 2, b = x(i) + slot / 2, y = betY(bets[i]);
+    step += open ? `V${y}H${b}` : `M${a} ${y}H${b}`;
+    wash += open ? `V${y}H${b}` : `M${a} ${betY(0)}V${y}H${b}`;
+    open = true;
+  }
+  if (open) wash += `V${betY(0)}Z`;
+  add("path", { d: wash || "M0 0", fill: "var(--bet)", opacity: .16 });
+  add("path", { d: step || "M0 0", fill: "none", stroke: "var(--bet)", "stroke-width": 2, "stroke-linejoin": "round" });
+
+  const path = (d, colour) => add("path", { d: d || "M0 0", fill: "none", stroke: colour, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  path(seen.map((r, j) => `${j && r.shoe === seen[j - 1].shoe ? "L" : "M"}${x(from + j)} ${tcY(r.tc_before)}`).join(""), "var(--tc)");
+
+  add("line", { x1: left, x2: width - right, y1: scoreY(data.alert_line), y2: scoreY(data.alert_line), stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" });
+  const s = asOf(p, last);
+  let line = "", y0 = null;
+  for (let k = 0; k <= s.k; k++) {
+    if (p.at[k] < from) { y0 = p.scores[k]; continue; }
+    if (!line) line = y0 == null ? `M${x(p.at[k])} ${scoreY(p.scores[k])}` : `M${x(from)} ${scoreY(y0)}`;
+    line += `L${x(p.at[k])} ${scoreY(p.scores[k])}`;
+  }
+  path(line, "var(--score)");
+  add("text", { x: width - right, y: scoreY(100) - 7, "text-anchor": "end" }, `Dashed: alert line ${data.alert_line}`);
+
+  const every = Math.max(1, steps(Math.max(to - from + 1, 1), width > 600 ? 10 : 5));
+  for (let i = from; i <= to; i++) if (number(i) % every === 0 || (i === from && every === 1)) add("text", { x: x(i), y: bottom + 16, "text-anchor": "middle" }, number(i));
+  add("text", { x: left - 6, y: bottom + 16, "text-anchor": "end" }, "Round");
+
+  const upright = i => panels.map(a => `M${x(i)} ${a.top}V${a.top + a.height}`).join("");
+  add("path", { d: upright(last), stroke: "var(--ink)" });
+  const dot = (y, colour) => add("circle", { cx: x(last), cy: y, r: 4, fill: colour, stroke: "var(--surface)", "stroke-width": 2 });
+  if (bets[last] != null) dot(betY(bets[last]), "var(--bet)");
+  dot(tcY(data.rounds[last].tc_before), "var(--tc)");
+  if (s.k >= 0) dot(scoreY(s.score), "var(--score)");
+
+  const pointer = mark("path", { stroke: "var(--ink-2)", visibility: "hidden" });
+  svg.append(pointer);
+  const tip = el("div", { className: "tip", hidden: true });
+  box.replaceChildren(svg, tip);
+  geometry = { from, to, last, slot, left, x, width, tip, pointer, upright, bets, p };
+  if (hover != null) showTip(hover);
+}
+
+function showTip(i) {
+  const g = geometry;
+  if (!g) return;
+  hover = i;
+  const shown = i != null && i >= g.from && i <= g.last;
+  g.tip.hidden = !shown;
+  g.pointer.setAttribute("visibility", shown ? "visible" : "hidden");
+  if (!shown) return;
+  const r = data.rounds[i], s = asOf(g.p, i), net = own(r.net, g.p.player);
+  const line = (colour, value, label) => {
+    const key = el("span", { className: "key" });
+    key.style.borderColor = colour;
+    return el("div", {}, key, el("b", {}, value), " " + label);
+  };
+  g.tip.replaceChildren(el("div", { className: "quiet" }, `Round ${number(i)}, shoe ${r.shoe}`),
+    line("var(--bet)", g.bets[i] == null ? "none" : money(g.bets[i]), "bet"),
+    line("var(--tc)", signed(r.tc_before), "true count"),
+    line("var(--score)", s.score == null ? "\u2013" : s.score.toFixed(0), `score (alert ${data.alert_line})`),
+    line("transparent", net == null ? "\u2013" : (net > 0 ? "+" : net < 0 ? "\u2212" : "") + money(Math.abs(net)), "won or lost"));
+  g.pointer.setAttribute("d", g.upright(i));
+  const w = g.tip.offsetWidth, at = g.x(i);
+  g.tip.style.left = `${at + 10 + w > g.width ? Math.max(0, at - w - 10) : at + 10}px`;
+  g.tip.style.top = "24px";
+}
+
+function drawFigures() {
+  const p = current(), body = $("figures").querySelector("tbody");
+  if (!p) return body.replaceChildren();
+  const rows = [];
+  for (let i = known(); i >= 0 && rows.length < 500; i--) {
+    const r = data.rounds[i], bet = own(r.bets, p.player), net = own(r.net, p.player), s = asOf(p, i);
+    rows.push(el("tr", {}, ...[number(i), bet == null ? "none" : money(bet), signed(r.tc_before),
+      net == null ? "\u2013" : money(net), s.score == null ? "\u2013" : s.score.toFixed(0)]
+      .map(v => el("td", { className: "num" }, String(v)))));
+  }
+  body.replaceChildren(...rows);
+}
+
+function drawResults() {
+  const pct = (v, d = 0) => `${v.toFixed(d)}%`, head = (value, text) => el("div", {}, el("b", {}, value), el("span", { className: "quiet" }, text));
+  const th = (...names) => el("thead", {}, el("tr", {}, ...names.map(([t, num]) => el("th", num ? { className: "num" } : {}, t))));
+  const rate = (v, colour) => { const i = el("i", {}); i.style.cssText = `left:0;width:${v}%;background:${colour}`; return el("td", { className: "rate" }, el("div", { className: "bar" }, i)); };
+  const num = t => el("td", { className: "num" }, t);
+
+  const s = data.results.simulated, sim = $("simulated");
+  sim.replaceChildren(el("h2", {}, "Simulated players"),
+    el("p", { className: "quiet" }, `From a test of ${s.sessions.toLocaleString("en-US")} simulated sessions. These figures are for ${s.length}, with six kinds of solo counter weighted equally. Real players will be harder.`),
+    el("div", { className: "headline" }, head(pct(s.caught), "of solo counters caught"), head(pct(s.false_alarms, 1), "of ordinary sessions wrongly flagged")),
+    el("p", {}, `At the stricter line for strong evidence: ${pct(s.strong_caught)} caught, ${pct(s.strong_false, 2)} wrongly flagged.`),
+    el("h3", {}, "Caught, by type of counter"),
+    el("table", {}, th(["Player"], [""], ["Caught", 1], ["Usual hands to alert", 1]), el("tbody", {}, ...s.types.map(([t, v, , h]) =>
+      el("tr", {}, el("td", {}, t), rate(v, "var(--score)"), num(pct(v)), num(h ?? "not measured"))))),
+    el("h3", {}, "Wrongly flagged, by type of ordinary player"),
+    el("table", {}, th(["Player"], [""], ["Flagged", 1]), el("tbody", {}, ...s.ordinary.map(([t, v]) =>
+      el("tr", {}, el("td", {}, t), rate(v, "var(--ink-2)"), num(pct(v, 1)))))),
+    el("p", { className: "quiet small" }, "\u201cCard memory\u201d players bet on what the last few rounds showed, so their bets really do follow the count a little."));
+
+  const r = data.results.real, real = $("real");
+  real.replaceChildren(el("h2", {}, "Real sessions"));
+  if (!r.rows.length) {
+    const box = el("div", { className: "waiting" }, el("h3", {}, "No real sessions yet"),
+      el("p", {}, "No session of real play with known answers has been added, so there is no real hit rate to show."),
+      el("p", {}, "Each session needs a recording and the truth about every player at the table. Ordinary players matter as much as counters: they show how often the alert is wrong."),
+      el("p", {}, el("code", {}, "python -m countwatch trial game.jsonl --truth P1=counter,P2=ordinary")));
+    box.firstChild.style.marginTop = 0;
+    real.append(box);
+    return;
+  }
+  const group = (g, text) => g.players ? head(`${g.alerted} of ${g.players}`, `${text} (95% range ${pct(100 * g.range[0])} to ${pct(100 * g.range[1])})`) : head("none", `tested: ${text}`);
+  real.append(el("p", { className: "quiet" }, `${r.sessions} session${r.sessions === 1 ? "" : "s"} with known answers. The range shows how little a few sessions prove.`),
+    el("div", { className: "headline" }, group(r.counter, "counters caught"), group(r.ordinary, "ordinary players wrongly flagged")),
+    r.too_short ? el("p", {}, `Left out of both, watched for under 20 rounds: ${r.too_short}.`) : "",
+    el("h3", {}, "Every player tested"),
+    el("div", { className: "scroll", style: "max-height:none" }, el("table", {}, th(["Session"], ["Seat"], ["Really"], ["Read by"], ["Hands", 1], ["Score", 1], ["Alert"]), el("tbody", {}, ...r.rows.map(x => {
+      const wrong = (x.truth === "counter") !== (x.alert_hand != null), short = x.watched < 20;
+      return el("tr", {}, el("td", {}, x.date || x.session), el("td", {}, x.seat), el("td", {}, x.truth), el("td", {}, x.entry), num(x.hands), num(x.score.toFixed(0)),
+        el("td", {}, (x.alert_hand ? `hand ${x.alert_hand}` : "no") + (short ? ", too short" : wrong ? x.truth === "counter" ? ", missed" : ", false alarm" : "") + (x.cannot_judge ? ", could not judge" : "")));
+    })))));
+}
+
+function seek(i) {
+  const last = data.rounds.length - 1;
+  pos = Math.max(0, Math.min(last, i));
+  step = null;
+  if (last < 0) pos = -1;
+  following = data.mode === "manual" && pos === last;
+  draw();
+}
+const alertsBy = i => data.players.filter(p => asOf(p, i).crossed != null).length;
+function pause() { clearTimeout(timer); timer = null; }
+function play() {
+  if (timer) { pause(); return draw(); }
+  if (!data.rounds.length) return;
+  if (pos >= data.rounds.length - 1 && step == null) { pos = 0; step = 0; }
+  timer = setTimeout(tick, 0);
+  draw();
+}
+/* One step: the next card, the end of the round, or the first card of the next one. */
+function tick() {
+  const speed = Number($("speed").value), before = alertsBy(known());
+  const count = i => data.deals?.[i]?.length || 0;
+  let wait;
+  if (step == null) {
+    if (pos >= data.rounds.length - 1) { pause(); return draw(); }
+    pos++;
+    if (speed >= 1) { step = Math.max(data.deals?.[pos]?.findIndex(s => s[0] !== "bet") ?? 0, 0); wait = speed * .12; }
+    else wait = speed;
+  } else if (step < count(pos)) {
+    step++;
+    while (step < count(pos) && data.deals[pos][step - 1][0] !== "card") step++;
+    wait = speed * .6 / Math.max(count(pos), 1);
+  } else { step = null; wait = speed * .28; }
+  timer = setTimeout(tick, Math.max(1000 * wait, 16));
+  const fired = alertsBy(known()) > before;
+  if (fired) {           // stop and show who it is
+    pause();
+    selected = data.players.filter(p => asOf(p, known()).crossed != null).sort((a, b) => b.at[b.alert_hand - 1] - a.at[a.alert_hand - 1])[0].player;
+  }
+  draw();
+}
+
+$("play").addEventListener("click", play);
+$("back").addEventListener("click", () => { pause(); seek(step == null ? pos - 1 : pos); });
+$("next").addEventListener("click", () => { pause(); seek(step == null ? pos + 1 : pos); });
+$("scrub").addEventListener("input", e => { pause(); seek(Number(e.target.value)); });
+for (const name of ["screen", "results"]) $(`tab-${name}`).addEventListener("click", () => {
+  if (name === "results" && timer) { pause(); draw(); }
+  for (const n of ["screen", "results"]) { $(n).hidden = n !== name; $(`tab-${n}`).setAttribute("aria-selected", String(n === name)); }
+  if (name === "screen") drawChart();
+});
+$("follow").addEventListener("click", () => seek(data.rounds.length - 1));
+$("span").addEventListener("change", draw);
+$("truth").addEventListener("change", draw);
+$("figures").addEventListener("toggle", () => { if ($("figures").open) drawFigures(); });
+
+const under = e => {
+  const g = geometry;
+  if (!g) return null;
+  const i = g.from + Math.floor((e.clientX - $("chart").getBoundingClientRect().left - g.left) / g.slot);
+  return i >= g.from && i <= g.to ? i : null;
+};
+$("chart").addEventListener("pointermove", e => showTip(under(e)));
+$("chart").addEventListener("pointerleave", () => showTip(null));
+$("chart").addEventListener("click", e => { const i = under(e); if (i != null) { pause(); seek(i); } });
+
+addEventListener("keydown", e => {
+  if ($("screen").hidden) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input:not([type=checkbox]), select")) return;
+  if (e.key === " " && data.mode === "replay" && !e.target.closest("button, summary, input, a")) { e.preventDefault(); return play(); }
+  const jump = e.shiftKey ? 10 : 1;
+  const to = { ArrowLeft: pos - jump, ArrowRight: pos + jump, Home: 0, End: data.rounds.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  pause();
+  seek(to);
+});
+new ResizeObserver(() => drawChart()).observe($("chart").parentElement);
+
+/* Manual entry: the server holds the table, the page sends commands. */
+let sending = Promise.resolve();
+function send(text) {
+  sending = sending.then(async () => {
+    try {
+      const answer = await fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      const body = await answer.json();
+      failed = !answer.ok;
+      if (failed) said = `${text}: ${body.error}`;
+      else {
+        if (/^\s*help\s*$/i.test(text)) { $("entry").querySelector("details").open = true; said = ""; }
+        else said = body.message;
+        following = true;
+        load(body.state);
+      }
+      if (failed && !$("command").value) $("command").value = text;
+    } catch { failed = true; said = "The server does not answer. Is it still running?"; }
+    draw();
+  });
+}
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = $("command").value.trim();
+  if (!text) return;
+  typed.push(text); recall = typed.length;
+  $("command").value = "";
+  send(text);
+});
+document.querySelectorAll("[data-command]").forEach(b => b.addEventListener("click", () => { send(b.dataset.command); $("command").focus(); }));
+$("command").addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  recall = Math.max(0, Math.min(typed.length, recall + (e.key === "ArrowUp" ? -1 : 1)));
+  $("command").value = typed[recall] ?? "";
+});
+async function poll() {
+  try {
+    const next = await (await fetch(`/api/state?since=${data.version}`)).json();
+    if (next.rounds && next.version > data.version) { load(next); draw(); }
+  } catch { /* the next command reports a lost server */ }
+  setTimeout(poll, 1500);
+}
+
+load(JSON.parse($("session").textContent));
+if (data.demo) { pos = 0; step = 0; }
+drawResults();
+draw();
+if (data.demo && !matchMedia("(prefers-reduced-motion: reduce)").matches) play();
+if (data.mode === "manual") { $("command").focus(); poll(); }
+</script>
+</body>
+</html>

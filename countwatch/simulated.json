@@ -1,0 +1,26 @@
+{
+ "source": "results/tables.md",
+ "sessions": 148800,
+ "length": "60 to 400 rounds, perfect card reading",
+ "caught": 90.0, "caught_range": "89-91",
+ "false_alarms": 1.09, "false_range": "1.00-1.18", "ordinary_sessions": 48000,
+ "strong_caught": 79.7, "strong_false": 0.09,
+ "types": [
+  ["Counter, 1-12 spread", 97.9, "97-99", 36],
+  ["Counter, 1-8 spread", 97.0, "96-98", 37],
+  ["Counter, 1-4 spread", 95.8, "95-97", 38],
+  ["Counter, other systems (KO, Zen...)", 91.2, "89-93", 47],
+  ["Counter with cover bets", 88.8, "87-90", 50],
+  ["Back-counter (plays good counts only)", 69.5, "67-72", 21],
+  ["Stress: every disguise at once, no index plays", 57.7, "55-61", null],
+  ["Team big player (secondary)", 45.6, "43-48", null]
+ ],
+ "ordinary": [
+  ["card memory", 16.3, "14-19"],
+  ["hunch", 1.13, "0.87-1.48"],
+  ["loss chaser", 1.05, "0.76-1.44"],
+  ["win presser", 0.99, "0.76-1.29"],
+  ["martingale", 0.61, "0.34-1.09"],
+  ["flat", 0.61, "0.48-0.76"]
+ ]
+}

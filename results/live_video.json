@@ -1,0 +1,2240 @@
+{
+ "note": "Drawn video except real_table. g1-g4: 60 rounds each. c_*: 24 rounds. h1-h4 (30 rounds) were used while fixing, k1-k4 (60 rounds) were kept aside. h1, h2, k1 and k2 are small and blurry; h3, h4, k3 and k4 have rough handling at 1080p. i1-i4 (20 rounds) have insurance chips: 9 of 9 bets read, none invented.",
+ "sessions": {
+  "h1": {
+   "frames": 7270,
+   "cards": 245,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 60,
+   "bets_right": 60,
+   "acts": 67,
+   "acts_right": 67,
+   "acts_extra": 0,
+   "rounds": 30,
+   "rounds_seen": 30,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.02,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.02,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 47.1,
+     "read": 47.0,
+     "hands": 30,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 1.5,
+     "read": 2.8,
+     "hands": 30,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "h2": {
+   "frames": 6728,
+   "cards": 218,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 1,
+   "bets": 51,
+   "bets_right": 51,
+   "acts": 62,
+   "acts_right": 61,
+   "acts_extra": 1,
+   "rounds": 30,
+   "rounds_seen": 30,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.4,
+     "read": 0.4,
+     "hands": 30,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 54.9,
+     "read": 41.9,
+     "hands": 21,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "h3": {
+   "frames": 5877,
+   "cards": 189,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 41,
+   "bets_right": 41,
+   "acts": 45,
+   "acts_right": 45,
+   "acts_extra": 0,
+   "rounds": 30,
+   "rounds_seen": 30,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 1.0,
+     "read": 1.0,
+     "hands": 30,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 5.1,
+     "read": 5.1,
+     "hands": 11,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "h4": {
+   "frames": 6243,
+   "cards": 206,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 45,
+   "bets_right": 45,
+   "acts": 67,
+   "acts_right": 67,
+   "acts_extra": 0,
+   "rounds": 30,
+   "rounds_seen": 30,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 6.9,
+     "read": 6.9,
+     "hands": 15,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 8.7,
+     "read": 8.7,
+     "hands": 30,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "k1": {
+   "frames": 13938,
+   "cards": 486,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 116,
+   "bets_right": 116,
+   "acts": 152,
+   "acts_right": 150,
+   "acts_extra": 1,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 99.0,
+     "read": 91.2,
+     "hands": 60,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      25,
+      25
+     ]
+    },
+    "P2": {
+     "true": 1.3,
+     "read": 2.2,
+     "hands": 56,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "k2": {
+   "frames": 14352,
+   "cards": 507,
+   "missed": 2,
+   "misread": 6,
+   "tag_wrong": 2,
+   "extra": 0,
+   "bets": 119,
+   "bets_right": 119,
+   "acts": 158,
+   "acts_right": 153,
+   "acts_extra": 3,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    -1.0,
+    1.0,
+    0.92,
+    0.0,
+    0.01
+   ],
+   "worst": [
+    0.0,
+    1.0,
+    1.0,
+    0.92,
+    0.0,
+    0.01
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.0,
+     "read": 0.0,
+     "hands": 59,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 100.0,
+     "read": 99.8,
+     "hands": 60,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      31,
+      30
+     ]
+    }
+   }
+  },
+  "k3": {
+   "frames": 13799,
+   "cards": 460,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 108,
+   "bets_right": 108,
+   "acts": 136,
+   "acts_right": 136,
+   "acts_extra": 0,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.1,
+     "read": 0.1,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 73.8,
+     "read": 73.8,
+     "hands": 48,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "k4": {
+   "frames": 12927,
+   "cards": 432,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 100,
+   "bets_right": 99,
+   "acts": 123,
+   "acts_right": 122,
+   "acts_extra": 0,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 99.7,
+     "read": 97.7,
+     "hands": 40,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      21,
+      23
+     ]
+    },
+    "P2": {
+     "true": 0.3,
+     "read": 0.1,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_720": {
+   "frames": 4121,
+   "cards": 202,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 46,
+   "bets_right": 46,
+   "acts": 71,
+   "acts_right": 71,
+   "acts_extra": 0,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 25.6,
+     "read": 25.6,
+     "hands": 22,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.0,
+     "read": 0.0,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_blur": {
+   "frames": 4077,
+   "cards": 199,
+   "missed": 0,
+   "misread": 2,
+   "tag_wrong": 2,
+   "extra": 0,
+   "bets": 48,
+   "bets_right": 48,
+   "acts": 61,
+   "acts_right": 61,
+   "acts_extra": 0,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    1.4,
+    1.0,
+    0.0
+   ],
+   "worst": [
+    1.4,
+    1.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 13.7,
+     "read": 10.1,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 1.7,
+     "read": 1.8,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_dim": {
+   "frames": 3913,
+   "cards": 186,
+   "missed": 1,
+   "misread": 1,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 46,
+   "bets_right": 45,
+   "acts": 58,
+   "acts_right": 57,
+   "acts_extra": 1,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 9.9,
+     "read": 10.8,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.4,
+     "read": 0.3,
+     "hands": 22,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_fast": {
+   "frames": 2647,
+   "cards": 199,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 45,
+   "bets_right": 45,
+   "acts": 59,
+   "acts_right": 57,
+   "acts_extra": 1,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 12.0,
+     "read": 12.0,
+     "hands": 22,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.1,
+     "read": 0.1,
+     "hands": 23,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_glare": {
+   "frames": 3973,
+   "cards": 191,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 44,
+   "bets_right": 44,
+   "acts": 63,
+   "acts_right": 60,
+   "acts_extra": 2,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 92.3,
+     "read": 85.3,
+     "hands": 24,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      22,
+      24
+     ]
+    },
+    "P2": {
+     "true": 0.3,
+     "read": 0.2,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_hands": {
+   "frames": 4039,
+   "cards": 196,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 48,
+   "bets_right": 48,
+   "acts": 64,
+   "acts_right": 64,
+   "acts_extra": 0,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 1.8,
+     "read": 1.8,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 2.8,
+     "read": 2.8,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_shake": {
+   "frames": 4019,
+   "cards": 196,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 48,
+   "bets_right": 48,
+   "acts": 59,
+   "acts_right": 59,
+   "acts_extra": 0,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 57.5,
+     "read": 57.5,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.2,
+     "read": 0.2,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "c_sloppy": {
+   "frames": 3994,
+   "cards": 193,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 47,
+   "bets_right": 47,
+   "acts": 58,
+   "acts_right": 57,
+   "acts_extra": 0,
+   "rounds": 24,
+   "rounds_seen": 24,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 40.8,
+     "read": 40.8,
+     "hands": 23,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.0,
+     "read": 0.0,
+     "hands": 24,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "g1": {
+   "frames": 9967,
+   "cards": 487,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 116,
+   "bets_right": 116,
+   "acts": 151,
+   "acts_right": 151,
+   "acts_extra": 0,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.4,
+     "read": 0.6,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 88.2,
+     "read": 88.2,
+     "hands": 56,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      48,
+      48
+     ]
+    }
+   }
+  },
+  "g2": {
+   "frames": 10135,
+   "cards": 496,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 120,
+   "bets_right": 120,
+   "acts": 149,
+   "acts_right": 149,
+   "acts_extra": 0,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 7,
+   "shoes_seen": 7,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 99.5,
+     "read": 98.1,
+     "hands": 60,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      25,
+      29
+     ]
+    },
+    "P2": {
+     "true": 0.9,
+     "read": 0.9,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "g3": {
+   "frames": 10103,
+   "cards": 494,
+   "missed": 1,
+   "misread": 1,
+   "tag_wrong": 0,
+   "extra": 1,
+   "bets": 120,
+   "bets_right": 120,
+   "acts": 151,
+   "acts_right": 151,
+   "acts_extra": 1,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 7,
+   "shoes_seen": 7,
+   "drift": [
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "worst": [
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 3.4,
+     "read": 64.2,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 91.8,
+     "read": 92.1,
+     "hands": 60,
+     "alert_true": true,
+     "alert_read": true,
+     "alert_hand": [
+      56,
+      56
+     ]
+    }
+   }
+  },
+  "g4": {
+   "frames": 9957,
+   "cards": 480,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 120,
+   "bets_right": 120,
+   "acts": 164,
+   "acts_right": 164,
+   "acts_extra": 0,
+   "rounds": 60,
+   "rounds_seen": 60,
+   "shoes": 6,
+   "shoes_seen": 6,
+   "drift": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.7,
+     "read": 1.0,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 0.0,
+     "read": 0.1,
+     "hands": 60,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "i1": {
+   "frames": 3563,
+   "cards": 173,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 40,
+   "bets_right": 40,
+   "acts": 57,
+   "acts_right": 55,
+   "acts_extra": 2,
+   "rounds": 20,
+   "rounds_seen": 20,
+   "shoes": 3,
+   "shoes_seen": 3,
+   "drift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.2,
+     "read": 0.2,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 29.3,
+     "read": 29.3,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "i2": {
+   "frames": 3452,
+   "cards": 165,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 39,
+   "bets_right": 39,
+   "acts": 53,
+   "acts_right": 53,
+   "acts_extra": 0,
+   "rounds": 20,
+   "rounds_seen": 20,
+   "shoes": 2,
+   "shoes_seen": 2,
+   "drift": [
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.1,
+     "read": 0.1,
+     "hands": 19,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 26.1,
+     "read": 26.1,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  },
+  "i3": {
+   "frames": 3337,
+   "cards": 162,
+   "missed": 0,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 40,
+   "bets_right": 38,
+   "acts": 53,
+   "acts_right": 52,
+   "acts_extra": 0,
+   "rounds": 20,
+   "rounds_seen": 20,
+   "shoes": 2,
+   "shoes_seen": 2,
+   "drift": [
+    0.0,
+    0.0
+   ],
+   "worst": [
+    0.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.5,
+     "read": 0.6,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 78.3,
+     "read": 81.3,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": true,
+     "alert_hand": [
+      null,
+      19
+     ]
+    }
+   }
+  },
+  "i4": {
+   "frames": 3232,
+   "cards": 151,
+   "missed": 1,
+   "misread": 0,
+   "tag_wrong": 0,
+   "extra": 0,
+   "bets": 39,
+   "bets_right": 39,
+   "acts": 46,
+   "acts_right": 45,
+   "acts_extra": 1,
+   "rounds": 20,
+   "rounds_seen": 20,
+   "shoes": 2,
+   "shoes_seen": 2,
+   "drift": [
+    1.0,
+    0.0
+   ],
+   "worst": [
+    1.0,
+    0.0
+   ],
+   "scores": {
+    "P1": {
+     "true": 0.5,
+     "read": 0.4,
+     "hands": 19,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    },
+    "P2": {
+     "true": 1.5,
+     "read": 2.8,
+     "hands": 20,
+     "alert_true": false,
+     "alert_read": false,
+     "alert_hand": [
+      null,
+      null
+     ]
+    }
+   }
+  }
+ },
+ "kept_aside_first_look": {
+  "k1": {
+   "cards": 486,
+   "mistakes": 1
+  },
+  "k2": {
+   "cards": 507,
+   "mistakes": 23
+  },
+  "k3": {
+   "cards": 460,
+   "mistakes": 0
+  },
+  "k4": {
+   "cards": 432,
+   "mistakes": 0
+  }
+ },
+ "real_table": {
+  "cards": 256,
+  "right": 247,
+  "missing": 9,
+  "false": 2,
+  "hands_right": 36,
+  "hands": 40,
+  "bets_right": 17,
+  "count_read": -6,
+  "count_true": -5,
+  "worst_count_error": 1,
+  "score_camera_only": [
+   0,
+   5
+  ],
+  "score_camera_cards_typed_bets": 72,
+  "score_all_typed": 99
+ },
+ "before": {
+  "note": "Drawn video except real_table. Sessions g1-g4 are 60 rounds each, conditions 24 rounds. 'first_look' is what g1-g4 gave before one fault found on g1 was fixed.",
+  "sessions": {
+   "c_720": {
+    "frames": 4121,
+    "fps": 10.5,
+    "worst_ms": 175,
+    "cards": 202,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 46,
+    "bets_right": 46,
+    "acts": 71,
+    "acts_right": 71,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 25.6,
+      "read": 25.6,
+      "hands": 22,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.0,
+      "read": 0.0,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_blur": {
+    "frames": 4077,
+    "fps": 12.5,
+    "worst_ms": 152,
+    "cards": 199,
+    "missed": 0,
+    "misread": 6,
+    "tag_wrong": 6,
+    "extra": 0,
+    "bets": 48,
+    "bets_right": 48,
+    "acts": 61,
+    "acts_right": 61,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     -2.88,
+     -2.36,
+     -0.01
+    ],
+    "worst": [
+     2.88,
+     2.36,
+     0.01
+    ],
+    "scores": {
+     "P1": {
+      "true": 13.7,
+      "read": 14.2,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 1.7,
+      "read": 2.4,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_dim": {
+    "frames": 3913,
+    "fps": 18.0,
+    "worst_ms": 175,
+    "cards": 186,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 46,
+    "bets_right": 45,
+    "acts": 58,
+    "acts_right": 58,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     -0.09,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     0.09,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 9.9,
+      "read": 10.9,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.4,
+      "read": 0.4,
+      "hands": 22,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_fast": {
+    "frames": 2647,
+    "fps": 12.3,
+    "worst_ms": 156,
+    "cards": 199,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 45,
+    "bets_right": 45,
+    "acts": 59,
+    "acts_right": 57,
+    "acts_extra": 1,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 12.0,
+      "read": 12.0,
+      "hands": 22,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.1,
+      "read": 0.1,
+      "hands": 23,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_glare": {
+    "frames": 3973,
+    "fps": 11.5,
+    "worst_ms": 151,
+    "cards": 191,
+    "missed": 0,
+    "misread": 1,
+    "tag_wrong": 1,
+    "extra": 0,
+    "bets": 44,
+    "bets_right": 44,
+    "acts": 63,
+    "acts_right": 60,
+    "acts_extra": 2,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     0.0,
+     -1.04,
+     -0.0
+    ],
+    "worst": [
+     0.0,
+     1.04,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 92.3,
+      "read": 89.6,
+      "hands": 24,
+      "alert_true": true,
+      "alert_read": true,
+      "alert_hand": [
+       22,
+       23
+      ]
+     },
+     "P2": {
+      "true": 0.3,
+      "read": 0.1,
+      "hands": 20,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_hands": {
+    "frames": 4039,
+    "fps": 11.1,
+    "worst_ms": 155,
+    "cards": 196,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 48,
+    "bets_right": 48,
+    "acts": 64,
+    "acts_right": 64,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 1.8,
+      "read": 1.8,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 2.8,
+      "read": 2.8,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_shake": {
+    "frames": 4019,
+    "fps": 14.0,
+    "worst_ms": 149,
+    "cards": 196,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 48,
+    "bets_right": 47,
+    "acts": 59,
+    "acts_right": 59,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 57.5,
+      "read": 61.6,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.2,
+      "read": 0.2,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "c_sloppy": {
+    "frames": 3994,
+    "fps": 13.0,
+    "worst_ms": 139,
+    "cards": 193,
+    "missed": 1,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 47,
+    "bets_right": 47,
+    "acts": 58,
+    "acts_right": 57,
+    "acts_extra": 0,
+    "rounds": 24,
+    "rounds_seen": 24,
+    "shoes": 3,
+    "shoes_seen": 3,
+    "drift": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 40.8,
+      "read": 26.9,
+      "hands": 23,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.0,
+      "read": 0.0,
+      "hands": 24,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "g1": {
+    "frames": 9967,
+    "fps": 14.7,
+    "worst_ms": 152,
+    "cards": 487,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 116,
+    "bets_right": 116,
+    "acts": 151,
+    "acts_right": 151,
+    "acts_extra": 0,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 6,
+    "shoes_seen": 6,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 0.4,
+      "read": 0.6,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 88.2,
+      "read": 88.2,
+      "hands": 56,
+      "alert_true": true,
+      "alert_read": true,
+      "alert_hand": [
+       48,
+       48
+      ]
+     }
+    }
+   },
+   "g2": {
+    "frames": 10135,
+    "fps": 15.1,
+    "worst_ms": 135,
+    "cards": 496,
+    "missed": 0,
+    "misread": 2,
+    "tag_wrong": 2,
+    "extra": 0,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 149,
+    "acts_right": 144,
+    "acts_extra": 5,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 7,
+    "shoes_seen": 7,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     2.0,
+     -1.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     2.0,
+     1.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 99.5,
+      "read": 93.8,
+      "hands": 60,
+      "alert_true": true,
+      "alert_read": true,
+      "alert_hand": [
+       25,
+       29
+      ]
+     },
+     "P2": {
+      "true": 0.9,
+      "read": 0.2,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "g3": {
+    "frames": 10103,
+    "fps": 14.0,
+    "worst_ms": 149,
+    "cards": 494,
+    "missed": 0,
+    "misread": 14,
+    "tag_wrong": 1,
+    "extra": 12,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 151,
+    "acts_right": 145,
+    "acts_extra": 10,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 7,
+    "shoes_seen": 7,
+    "drift": [
+     -3.94,
+     -1.0,
+     -1.03,
+     -2.99,
+     1.0,
+     -2.0,
+     0.0
+    ],
+    "worst": [
+     3.94,
+     1.0,
+     2.0,
+     2.99,
+     1.0,
+     2.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 3.4,
+      "read": 3.6,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 91.8,
+      "read": 59.3,
+      "hands": 60,
+      "alert_true": true,
+      "alert_read": false,
+      "alert_hand": [
+       56,
+       null
+      ]
+     }
+    }
+   },
+   "g4": {
+    "frames": 9957,
+    "fps": 15.0,
+    "worst_ms": 168,
+    "cards": 480,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 164,
+    "acts_right": 164,
+    "acts_extra": 0,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 6,
+    "shoes_seen": 6,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 0.7,
+      "read": 1.0,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.0,
+      "read": 0.1,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   }
+  },
+  "first_look": {
+   "g1": {
+    "frames": 9967,
+    "fps": 10.9,
+    "worst_ms": 174,
+    "cards": 487,
+    "missed": 8,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 1,
+    "bets": 116,
+    "bets_right": 116,
+    "acts": 151,
+    "acts_right": 142,
+    "acts_extra": 8,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 6,
+    "shoes_seen": 6,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     -1.0,
+     -1.0,
+     -1.0
+    ],
+    "worst": [
+     1.0,
+     0.0,
+     0.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 0.4,
+      "read": 0.4,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 88.2,
+      "read": 64.5,
+      "hands": 56,
+      "alert_true": true,
+      "alert_read": false,
+      "alert_hand": [
+       48,
+       null
+      ]
+     }
+    }
+   },
+   "g2": {
+    "frames": 10135,
+    "fps": 10.8,
+    "worst_ms": 164,
+    "cards": 496,
+    "missed": 0,
+    "misread": 2,
+    "tag_wrong": 2,
+    "extra": 0,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 149,
+    "acts_right": 144,
+    "acts_extra": 5,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 7,
+    "shoes_seen": 7,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     2.0,
+     -1.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     2.0,
+     1.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 99.5,
+      "read": 93.8,
+      "hands": 60,
+      "alert_true": true,
+      "alert_read": true,
+      "alert_hand": [
+       25,
+       29
+      ]
+     },
+     "P2": {
+      "true": 0.9,
+      "read": 0.2,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "g3": {
+    "frames": 10103,
+    "fps": 10.4,
+    "worst_ms": 172,
+    "cards": 494,
+    "missed": 0,
+    "misread": 14,
+    "tag_wrong": 1,
+    "extra": 14,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 151,
+    "acts_right": 145,
+    "acts_extra": 10,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 7,
+    "shoes_seen": 7,
+    "drift": [
+     -3.94,
+     -2.0,
+     -1.03,
+     -2.99,
+     0.0,
+     -2.0,
+     0.0
+    ],
+    "worst": [
+     3.94,
+     2.0,
+     2.0,
+     2.99,
+     1.0,
+     2.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 3.4,
+      "read": 4.9,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 91.8,
+      "read": 56.4,
+      "hands": 60,
+      "alert_true": true,
+      "alert_read": false,
+      "alert_hand": [
+       56,
+       null
+      ]
+     }
+    }
+   },
+   "g4": {
+    "frames": 9957,
+    "fps": 10.9,
+    "worst_ms": 166,
+    "cards": 480,
+    "missed": 0,
+    "misread": 0,
+    "tag_wrong": 0,
+    "extra": 0,
+    "bets": 120,
+    "bets_right": 120,
+    "acts": 164,
+    "acts_right": 164,
+    "acts_extra": 0,
+    "rounds": 60,
+    "rounds_seen": 60,
+    "shoes": 6,
+    "shoes_seen": 6,
+    "drift": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "worst": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scores": {
+     "P1": {
+      "true": 0.7,
+      "read": 1.0,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     },
+     "P2": {
+      "true": 0.0,
+      "read": 0.1,
+      "hands": 60,
+      "alert_true": false,
+      "alert_read": false,
+      "alert_hand": [
+       null,
+       null
+      ]
+     }
+    }
+   }
+  },
+  "real_table": {
+   "cards": 256,
+   "right": 242,
+   "missing_or_misread": 14,
+   "false": 13,
+   "rounds": 40,
+   "rounds_fully_right": 25,
+   "rounds_opened": 40,
+   "bet_amount_right_rounds": 17,
+   "note": "640x360, cards about 40 px wide, stacked chips. Used to find faults, so not an independent test.",
+   "count_at_end": -17,
+   "true_count_at_end": -5,
+   "worst_running_count_error": 12
+  },
+  "speed_frames_per_second": {
+   "cpu": "Intel Xeon 2.1 GHz, 3 threads, no GPU",
+   "value": 10.7
+  }
+ }
+}
