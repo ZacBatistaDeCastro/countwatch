@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Countwatch recorder</title>
+<style>
+:root {
+  color-scheme: dark;
+  --room: #161513; --panel: #201e1b; --raised: #2c2925; --line: #38342f; --axis: #5d574e;
+  --ink: #f1ece1; --ink-2: #aea798; --felt: #1c5846; --felt-line: #5f9683; --felt-ink: #b9d4c8;
+  --card: #f7f3ea; --card-ink: #1d1b18; --watch: #e6a92f; --focus: #7bb8ea;
+}
+* { box-sizing: border-box; }
+html { height: 100%; }
+body { margin: 0; min-height: 100%; background: var(--room); color: var(--ink); font: 16px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; touch-action: manipulation; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 20px; font-weight: 650; }
+h2 { font-size: 17px; font-weight: 600; }
+.quiet { color: var(--ink-2); font-size: 14px; }
+main { max-width: 620px; margin: 0 auto; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+main.playing { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-top: 8px; }
+section { margin-top: 18px; }
+button, input, select { font: inherit; color: inherit; }
+button, select, input:not([type=checkbox]) { min-height: 46px; padding: 8px 14px; background: var(--raised); border: 1px solid var(--axis); border-radius: 6px; }
+button { cursor: pointer; user-select: none; -webkit-user-select: none; }
+a { color: #7bb8ea; }
+button:disabled { opacity: .35; cursor: default; }
+button.main { background: var(--ink); border-color: var(--ink); color: var(--room); font-weight: 650; }
+button.on { background: var(--felt); border-color: var(--felt-line); font-weight: 650; }
+button.plain { background: none; border-color: transparent; color: var(--ink-2); min-height: 40px; padding: 6px 8px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.top { display: flex; justify-content: space-between; align-items: center; white-space: nowrap; }
+.deal { position: sticky; bottom: 0; margin-top: auto; padding: 10px 0; background: var(--room); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.spread { justify-content: space-between; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.field input[type=number] { width: 92px; } .field input[type=checkbox] { width: 24px; height: 24px; }
+.wide { width: 100%; margin-top: 14px; }
+.item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+
+.table { background: var(--felt); border-radius: 10px; padding: 10px 12px; margin-top: 4px; }
+.seat { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 8px; border: 2px solid transparent; border-radius: 6px; }
+.seat.now { border-color: var(--ink); }
+.seat .who { flex: 0 0 82px; line-height: 1.25; } .seat .who small { display: block; color: var(--felt-ink); }
+.hand { display: flex; align-items: center; gap: 3px; }
+.hands { display: flex; flex-wrap: wrap; gap: 5px 14px; }
+.hand.now .face { box-shadow: 0 0 0 2px var(--ink); }
+.face { display: inline-grid; place-items: center; width: 29px; height: 38px; border-radius: 3px; background: var(--card); color: var(--card-ink); font-weight: 650; font-size: 17px; }
+.hand small { margin-left: 5px; color: var(--felt-ink); }
+
+.ask { margin: auto 0 10px; padding-top: 12px; }
+.ask b { display: block; font-size: 21px; font-weight: 650; }
+.warn { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--watch); border-radius: 6px; font-size: 14px; }
+.acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; margin-bottom: 7px; }
+.pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.pad button { min-height: 54px; font-size: 20px; font-weight: 650; padding: 0; background: var(--card); color: var(--card-ink); border-color: var(--card); }
+.pad button.other { background: var(--raised); color: var(--ink); border-color: var(--axis); font-size: 16px; font-weight: 400; }
+.bet { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.bet .amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 8px; }
+.bet .amounts > * { min-width: 0; width: 100%; padding: 8px 4px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+/* core:start
+   A recording is its setup and the list of taps. Everything else, the event file included, is worked
+   out from those, so undo is "one tap fewer". There is no count and no score in this file: whoever
+   records the game must not be able to see what the detector would say. */
+const VALUE = { A: 11, T: 10, J: 10, Q: 10, K: 10 };
+const value = r => VALUE[r] ?? Number(r);
+function add(cards) {
+  let total = 0, soft = 0;
+  for (const c of cards) { total += value(c); soft += c === "A"; }
+  while (total > 21 && soft) { total -= 10; soft--; }
+  return { total, soft: soft > 0 };
+}
+const unread = cards => cards.includes("?");
+const ruleSet = s => ({ decks: s.decks, penetration: 0.75, dealer_hits_soft_17: s.h17, blackjack_pays: 1.5, double_after_split: true,
+  resplit_aces: true, late_surrender: s.surrender, max_hands: 4, burn_cards: 0, min_bet: s.unit, max_bet: 100 * s.unit });
+
+function replay(setup, taps) {
+  const seats = Array.from({ length: setup.players }, (_, i) => i + 1), name = s => `P${s}`;
+  const events = [{ type: "table_open", table: "home", recording: setup.id, rules: ruleSet(setup) }, { type: "shuffle" },
+    ...seats.map(s => ({ type: "player_joined", player: name(s), spot: s }))];
+  const g = { events, phase: "bets", bets: {}, last: {}, hands: [], dealer: [], insured: [], round: 0, shoe: 1, out: 0, seen: {}, turn: null, problem: "" };
+  const emit = (type, more = {}) => events.push({ type, ...more });
+  const card = (rank, to, hand) => {
+    emit("card", { to, ...(rank === "?" ? {} : { rank }), ...(hand == null ? {} : { hand }) });
+    g.out++; g.seen[rank] = (g.seen[rank] || 0) + 1;
+  };
+  const natural = h => !h.split && h.cards.length === 2 && !unread(h.cards) && add(h.cards).total === 21;
+  const act = (h, action) => emit("action", { player: name(h.seat), spot: h.seat, hand: h.n, action });
+  const upcard = () => g.dealer[0];
+
+  /* Find what is needed next. */
+  function settle() {
+    if (g.phase === "deal") {
+      const short = n => g.hands.find(h => h.cards.length < n);
+      g.turn = short(1) || (g.dealer.length ? short(2) : "dealer") || null;
+      if (g.turn) return;
+      g.phase = upcard() === "A" ? "insurance" : value(upcard()) === 10 ? "peek" : "play";
+    }
+    if (g.phase === "play") {
+      for (const h of g.hands) {
+        const { total } = add(h.cards), known = !unread(h.cards);
+        const aces = h.split && h.cards[0] === "A" && h.cards.length === 2 && !(h.cards[1] === "A" && can.split(h));
+        if (h.cards.length >= 2 && (h.doubled ? h.cards.length > 2 : known && total >= 21 || aces)) h.done = true;
+      }
+      g.turn = g.hands.find(h => !h.done) || null;
+      if (g.turn) return;
+      g.phase = "dealer";
+    }
+    if (g.phase === "dealer") {
+      g.turn = "dealer";
+      if (g.dealer.length < 2) return;
+      const { total, soft } = add(g.dealer);
+      const alive = g.hands.some(h => !h.surrendered && !h.bust && !natural(h) && (unread(h.cards) || add(h.cards).total <= 21));
+      if (unread(g.dealer) && alive) return;      // only the person at the table can say when the dealer stops
+      if (alive && (total < 17 || total === 17 && soft && setup.h17)) return;
+      finish();
+    }
+  }
+  function finish() {
+    emit("round_end");
+    Object.assign(g, { phase: "bets", last: g.bets, before: { hands: g.hands, dealer: g.dealer }, hands: [], dealer: [], insured: [], turn: null, round: g.round + 1 });
+    g.bets = { ...g.last };
+  }
+  const can = g.can = {
+    double: h => h.cards.length === 2 && !h.doubled,
+    split: h => h.cards.length === 2 && !h.doubled && !unread(h.cards) && value(h.cards[0]) === value(h.cards[1])
+      && g.hands.filter(x => x.seat === h.seat).length < 4,
+    surrender: h => setup.surrender && h.cards.length === 2 && !h.split && !h.doubled,
+    stand: h => h.cards.length >= 2 && !h.doubled,
+  };
+
+  for (const [kind, a, b] of taps) {
+    const h = g.turn;
+    if (["card", "stand", "double", "split", "surrender", "bust"].includes(kind) && (!h || h === "dealer" && kind !== "card")) continue;
+    if (kind === "bet") { if (b > 0) g.bets[a] = b; else delete g.bets[a]; }
+    else if (kind === "shuffle") { emit("shuffle"); g.shoe++; g.out = 0; g.seen = {}; }
+    else if (kind === "deal") {
+      for (const s of seats) if (g.bets[s]) emit("bet", { player: name(s), spot: s, amount: g.bets[s] });
+      emit("deal_start", { round: g.round });
+      g.hands = seats.filter(s => g.bets[s]).map(seat => ({ seat, n: 0, cards: [] }));
+      g.phase = "deal";
+    } else if (kind === "card") {
+      if (h === "dealer") { card(a, "dealer"); g.dealer.push(a); }
+      else {
+        if (g.phase === "play" && h.cards.length >= 2 && !h.doubled) act(h, "hit");
+        card(a, h.seat, h.n); h.cards.push(a);
+      }
+    } else if (kind === "stand" || kind === "surrender") { act(h, kind); h.done = true; h.surrendered = kind === "surrender"; }
+    else if (kind === "double") { act(h, "double"); h.doubled = true; }
+    else if (kind === "split") {
+      act(h, "split");
+      const n = Math.max(...g.hands.filter(x => x.seat === h.seat).map(x => x.n)) + 1, at = g.hands.findLastIndex(x => x.seat === h.seat);
+      g.hands.splice(at + 1, 0, { seat: h.seat, n, cards: [h.cards.pop()], split: true });
+      h.split = true;
+    } else if (kind === "bust") h.done = h.bust = true;        // a hand with an unread card went over 21
+    else if (kind === "insure") g.insured = g.insured.includes(a) ? g.insured.filter(s => s !== a) : [...g.insured, a];
+    else if (kind === "insured") { for (const s of [...g.insured].sort()) emit("insurance", { player: name(s), spot: s }); g.phase = "peek"; }
+    else if (kind === "peek") { g.phase = a ? "dealer" : "play"; if (a) for (const x of g.hands) x.done = true; }
+    else if (kind === "end") finish();
+    settle();
+  }
+  const many = Object.entries(g.seen).find(([r, n]) => r !== "?" && n > 4 * setup.decks);
+  if (many) g.problem = `${many[1]} cards of rank ${many[0] === "T" ? "10" : many[0]} since the last shuffle, but ${setup.decks} deck${setup.decks > 1 ? "s have" : " has"} ${4 * setup.decks}. A wrong tap, or a shuffle not entered?`;
+  else if (g.out > 52 * setup.decks) g.problem = "More cards than the decks hold. Was a shuffle not entered?";
+  return g;
+}
+/* The file `python -m countwatch trial` reads. A round that was not finished is left out. */
+function fileOf(game) {
+  const { events } = replay(game.setup, game.taps);
+  const end = events.findLastIndex(e => e.type === "round_end");
+  const lines = events.slice(0, end + 1);
+  if (Object.keys(game.truth || {}).length) lines.push({ type: "truth", players: game.truth, date: game.date });
+  return lines.map(e => JSON.stringify(e) + "\n").join("");
+}
+/* core:end */
+
+const KEY = "countwatch.recordings";
+let games = [], open = null, asking = null, note = "";
+try { games = JSON.parse(localStorage.getItem(KEY)) || []; } catch { games = []; }
+let kept = true;
+function keep() {
+  try { localStorage.setItem(KEY, JSON.stringify(games)); kept = true; }
+  catch { kept = false; }
+}
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in node ? node[k] = v : node.setAttribute(k, v);
+  node.append(...children.filter(c => c != null && c !== false));
+  return node;
+}
+const button = (text, onclick, className = "", more = {}) => el("button", { type: "button", className, onclick, ...more }, text);
+const face = r => r === "T" ? "10" : r;
+const player = s => `Player ${s}`;
+const rounds = n => `${n} round${n === 1 ? "" : "s"}`;
+
+function tap(...t) { open.taps.push(t); keep(); draw(); }
+function undo() { open.taps.pop(); keep(); draw(); }
+
+function draw() {
+  const app = $app();
+  app.className = open && !asking ? "playing" : "";
+  app.replaceChildren(...(asking ? finishing() : open ? playing() : home()));
+}
+const $app = () => document.getElementById("app");
+
+/* First page ------------------------------------------------------ */
+function home() {
+  const field = (label, input) => el("label", { className: "field" }, el("span", {}, label), input);
+  const choose = (options, chosen) => el("select", {}, ...options.map(o => el("option", { value: o, selected: o === chosen }, String(o))));
+  const players = choose([1, 2, 3, 4, 5], 2), decks = choose([1, 2, 4, 6, 8], 2);
+  const unit = el("input", { type: "number", min: 1, max: 10000, value: 5, inputMode: "numeric" });
+  const h17 = el("input", { type: "checkbox" }), surrender = el("input", { type: "checkbox" });
+  const start = () => {
+    const now = new Date(), pad = n => String(n).padStart(2, "0");
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
+    open = { date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, time: `${pad(now.getHours())}${pad(now.getMinutes())}`, taps: [], truth: {},
+      setup: { id, players: Number(players.value), decks: Number(decks.value), unit: Math.min(10000, Math.max(1, Math.round(Number(unit.value)) || 1)), h17: h17.checked, surrender: surrender.checked } };
+    games.unshift(open); note = ""; keep(); draw();
+  };
+  return [el("h1", {}, "Record a blackjack game"),
+    el("p", { className: "quiet", style: "margin-top:6px" }, "Tap in the bets and cards as they are dealt. This page never shows a count or a score, so the test stays blind. Nothing leaves this device until you save the file. ", el("a", { href: "index.html" }, "What is Countwatch?")),
+    el("section", {}, field("Players", players), field("Decks", decks), field("Smallest bet", unit),
+      field("Dealer hits soft 17", h17), field("Surrender allowed", surrender), button("Start", start, "main wide")),
+    games.length > 0 && el("section", {}, el("h2", {}, "Recordings on this device"), ...games.map(g => {
+      const played = replay(g.setup, g.taps).round;
+      const remove = button("Delete", e => {
+        if (e.target.dataset.sure) { games = games.filter(x => x !== g); keep(); return draw(); }
+        e.target.dataset.sure = "1"; e.target.textContent = "Delete for good?";
+      }, "plain");
+      return el("div", { className: "item" }, el("div", {}, `${g.date} ${g.time.slice(0, 2)}:${g.time.slice(2)}, ${rounds(played)}`),
+        el("div", { className: "row", style: "margin-top:8px" }, button("Continue", () => { open = g; draw(); }), button("Save file", () => { open = g; asking = true; draw(); }, "", { disabled: !played }), remove));
+    }))].filter(Boolean);
+}
+
+/* The game --------------------------------------------------------- */
+function seatRow(label, sub, hands, now) {
+  return el("div", { className: "seat" + (now ? " now" : "") }, el("div", { className: "who" }, label, sub ? el("small", {}, sub) : null),
+    el("div", { className: "hands" }, ...hands.map(h => {
+      const sum = add(h.cards.filter(c => c !== "?")).total;
+      const text = h.cards.length < 2 ? "" : unread(h.cards) ? "?" : h.surrendered ? "gave up" : sum > 21 ? `${sum} bust` : String(sum);
+      return el("div", { className: "hand" + (h === now && hands.length > 1 ? " now" : "") }, ...h.cards.map(c => el("span", { className: "face" }, face(c))), text ? el("small", {}, text) : null);
+    })));
+}
+function pad(allowed) {
+  return el("div", { className: "pad" }, ...["A", "2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K"].map(r => button(face(r), () => tap("card", r), "", { disabled: !allowed })),
+    button("Not seen", () => tap("card", "?"), "other", { disabled: !allowed }), button("Undo", undo, "other", { disabled: !open.taps.length }));
+}
+function playing() {
+  const g = replay(open.setup, open.taps), { unit, players } = open.setup, share = g.out / (52 * open.setup.decks);
+  const top = el("div", { className: "top" }, button("Menu", () => { open = null; draw(); }, "plain"),
+    el("span", { className: "quiet" }, `Round ${g.round + 1}, ${g.out} of ${52 * open.setup.decks} cards`),
+    button("Finish", () => { asking = true; draw(); }, "plain", { disabled: !g.round }));
+  const warn = [!kept && "This browser is not keeping the recording. Do not close the page before you save the file.", g.problem].filter(Boolean).map(t => el("p", { className: "warn", role: "status" }, t));
+  if (g.phase === "bets") return [top, ...warn, ...betting(g, unit, players, share)];
+
+  const t = g.turn, isDealer = t === "dealer", seats = [...new Set(g.hands.map(h => h.seat))];
+  const table = el("div", { className: "table" }, seatRow("Dealer", "", [{ cards: g.dealer }], isDealer),
+    ...seats.map(s => seatRow(player(s), `bet ${g.bets[s]}${g.insured.includes(s) ? ", insured" : ""}`, g.hands.filter(h => h.seat === s), t && t.seat === s ? t : null)));
+  let ask = "", hint = "", acts = [];
+  if (g.phase === "deal") {
+    ask = isDealer ? "Dealer's face-up card" : `${player(t.seat)}: ${t.cards.length ? "second" : "first"} card`;
+  } else if (g.phase === "insurance") {
+    ask = "Who takes insurance?"; hint = "Tap everyone who does, then go on.";
+    acts = [...seats.map(s => button(player(s), () => tap("insure", s), g.insured.includes(s) ? "on" : "", { "aria-pressed": String(g.insured.includes(s)) })),
+      button(g.insured.length ? "Go on" : "Nobody", () => tap("insured"), "main")];
+  } else if (g.phase === "peek") {
+    ask = "Does the dealer have blackjack?"; hint = "If the dealer has not looked yet, tap No.";
+    acts = [button("No", () => tap("peek", false), "main"), button("Blackjack", () => tap("peek", true))];
+  } else if (g.phase === "play") {
+    const many = g.hands.filter(h => h.seat === t.seat).length > 1, who = player(t.seat) + (many ? `, hand ${g.hands.filter(h => h.seat === t.seat).indexOf(t) + 1}` : "");
+    const need = t.cards.length < 2 || t.doubled;
+    ask = need ? `${who}: ${t.doubled ? "card after the double" : "next card"}` : `${who}: what now?`;
+    hint = need ? "" : "Tap the new card if they hit.";
+    if (!need) acts = [button("Stand", () => tap("stand"), "main"), button("Double", () => tap("double"), "", { disabled: !g.can.double(t) }), button("Split", () => tap("split"), "", { disabled: !g.can.split(t) }),
+      g.can.surrender(t) && button("Surrender", () => tap("surrender")), unread(t.cards) && button("Bust", () => tap("bust"))].filter(Boolean);
+  } else {
+    ask = g.dealer.length < 2 ? "Dealer's hidden card" : "Dealer's next card";
+    if (g.dealer.length < 2) hint = "Tap Not seen if it was never shown.";
+    if (unread(g.dealer)) acts = [button("Dealer is done", () => tap("end"), "main")];
+  }
+  const cards = !["insurance", "peek"].includes(g.phase);
+  return [top, table, ...warn, el("div", { className: "ask", role: "status" }, el("b", {}, ask), hint ? el("span", { className: "quiet" }, hint) : null),
+    ...(acts.length ? [el("div", { className: "acts" }, ...acts)] : []), pad(cards)];
+}
+function betting(g, unit, players, share) {
+  const rows = Array.from({ length: players }, (_, i) => i + 1).map(s => {
+    const now = g.bets[s] || 0, set = v => tap("bet", s, v), sizes = [1, 2, 3, 4, 6, 8].map(n => n * unit);
+    const other = el("input", { type: "number", min: 0, inputMode: "decimal", placeholder: "Other", "aria-label": `${player(s)}, other bet`,
+      value: now && !sizes.includes(now) ? now : "", onchange: e => { const v = Number(e.target.value); if (v >= 0 && v <= 1e6) set(Math.round(v * 100) / 100); } });
+    return el("div", { className: "bet" }, el("div", { className: "row spread" }, el("h2", {}, player(s)), el("span", { className: "quiet" }, now ? `bets ${now}` : "sits out")),
+      el("div", { className: "amounts" }, ...sizes.map(v => button(String(v), () => set(v), v === now ? "on" : "", { "aria-pressed": String(v === now) })), other, button("Out", () => set(0), now ? "" : "on")));
+  });
+  const shown = h => h.cards.map(face).join(" ");
+  const last = g.before && el("p", { className: "quiet" }, `Last round: dealer ${shown({ cards: g.before.dealer })}; `
+    + [...new Set(g.before.hands.map(h => h.seat))].map(s => `player ${s} ${g.before.hands.filter(h => h.seat === s).map(shown).join(" and ")}`).join("; ") + ".");
+  const down = Object.values(g.bets);
+  return [last, share >= .7 && el("p", { className: "warn", role: "status" }, "About three quarters of the cards are out. Shuffle now, then tap Shuffled."),
+    el("div", {}, ...rows), el("div", { className: "deal" }, button(down.length ? `Bets are right, deal round ${g.round + 1}` : "Enter a bet first", () => tap("deal"), "main wide", { disabled: !down.length, style: "margin:0 0 7px" }),
+    el("div", { className: "acts", style: "margin:0" }, button("Shuffled", () => tap("shuffle"), "", { disabled: !g.out }), button("Undo", undo, "", { disabled: !open.taps.length })))].filter(Boolean);
+}
+
+/* Saving ----------------------------------------------------------- */
+function finishing() {
+  const g = replay(open.setup, open.taps), seats = [...new Set(g.events.filter(e => e.type === "bet").map(e => e.player))].sort();
+  const known = seats.every(p => open.truth[p]), name = `game-${open.date}-${open.time}`;
+  const file = (type, ext) => new File([fileOf(open)], name + ext, { type });
+  const download = () => {
+    const a = el("a", { href: URL.createObjectURL(file("application/x-ndjson", ".jsonl")), download: `${name}.jsonl` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    note = `Saved as ${name}.jsonl, in your downloads.`; draw();
+  };
+  const text = file("text/plain", ".txt"), sharing = navigator.canShare?.({ files: [text] });
+  return [el("h1", {}, `${rounds(g.round)} recorded`),
+    g.phase !== "bets" && el("p", { className: "warn" }, "The round on the table is not finished, so it is left out of the file."),
+    el("section", {}, el("h2", {}, "Who was counting?"),
+      el("p", { className: "quiet", style: "margin-top:4px" }, "Fill this in once everyone has said. In a blind test, write down your own guesses first."),
+      ...seats.map(p => el("div", { className: "field" }, el("span", {}, player(p.slice(1))), el("div", { className: "row" },
+        ...[["counter", "Counter"], ["ordinary", "Ordinary"]].map(([v, label]) => button(label, () => { open.truth[p] === v ? delete open.truth[p] : open.truth[p] = v; note = ""; keep(); draw(); }, open.truth[p] === v ? "on" : "", { "aria-pressed": String(open.truth[p] === v) })))))),
+    el("section", {}, button("Save file", download, "main wide"),
+      sharing && button("Send it to another device", () => navigator.share({ files: [text], title: name }).catch(() => {}), "wide"),
+      note && el("p", { className: "warn", role: "status" }, note),
+      el("p", { className: "quiet", style: "margin-top:12px" }, known ? "Then, in the project folder on a computer: python -m countwatch trial " + name + ".jsonl"
+        : "You can save now and come back for the answers later. The recording stays on this device.")),
+    el("section", { className: "row" }, button("Back to the game", () => { asking = null; note = ""; draw(); }), button("All recordings", () => { asking = open = null; note = ""; draw(); }))].filter(Boolean);
+}
+
+addEventListener("keydown", e => {
+  if (!open || asking || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select")) return;
+  const key = e.key.toLowerCase();
+  if (key === "backspace") { e.preventDefault(); return open.taps.length ? undo() : null; }
+  const labels = { s: "Stand", d: "Double", p: "Split" };
+  const rank = { a: "A", 1: "10", 0: "10", t: "10", j: "J", q: "Q", k: "K", "?": "Not seen" }[key] ?? (/^[2-9]$/.test(key) ? key : null);
+  const want = rank ?? labels[key], scope = rank ? ".pad button" : ".acts button";
+  const hit = want && [...document.querySelectorAll(scope)].find(b => b.textContent === want && !b.disabled);
+  if (hit) { e.preventDefault(); hit.click(); }
+});
+draw();
+</script>
+</body>
+</html>

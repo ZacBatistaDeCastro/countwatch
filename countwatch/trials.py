@@ -57,9 +57,12 @@ def parse_truth(text: str) -> dict[str, str]:
     return out
 
 
-def score(events_path, truth: dict[str, str], date: str = "", entry: str = "typed") -> list[dict]:
-    """One row for every player in a recording. Everyone who bet needs a known answer."""
+def score(events_path, truth: dict[str, str] | None = None, date: str = "", entry: str = "typed") -> list[dict]:
+    """One row for every player in a recording. Everyone who bet needs a known answer: `truth`,
+    or without it the answers the recorder page put at the end of the file."""
     events = list(read_jsonl(events_path))
+    said = next((e for e in reversed(events) if e["type"] == "truth"), {})
+    truth, date = truth or said.get("players", {}), date or said.get("date", "")
     if sum(e["type"] == "table_open" for e in events) > 1:
         raise ValueError(f"{events_path} holds more than one recording. Add each one from its own file")
     tracker, detector = run(events), Detector.load()

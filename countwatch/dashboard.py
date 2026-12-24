@@ -21,6 +21,7 @@ from .rules import Rules
 from .tracker import Tracker
 
 PAGE = Path(__file__).with_name("dashboard.html")
+RECORDER = Path(__file__).resolve().parents[1] / "docs" / "record.html"
 SIMULATED = Path(__file__).with_name("simulated.json")
 SLOT = "__SESSION_DATA__"
 MAX_BODY = 1_000_000
@@ -253,6 +254,8 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 page = self.server.page
             self._send(200, page.encode(), "text/html")
+        elif url.path == "/record.html" and RECORDER.exists():
+            self._send(200, RECORDER.read_bytes(), "text/html")
         elif url.path == "/api/state" and live:
             with live.lock:
                 known = parse_qs(url.query).get("since", [""])[0]

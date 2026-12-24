@@ -24,7 +24,7 @@ def table(*kinds, seed=5, rounds=200):
 def test_sample_counter_is_flagged_and_company_is_not():
     result = replay(read_jsonl("data/samples/counter_1_8.jsonl"))
     assert [p for p, v in result["players"].items() if v["alert"]] == ["P1"]
-    assert "Bets track the count" in result["players"]["P1"]["reasons"][0]
+    assert "times as much when the cards favour" in result["players"]["P1"]["reasons"][0]
     assert not any(v["alert"] for v in replay(read_jsonl("data/samples/ordinary_table.jsonl"))["players"].values())
 
 

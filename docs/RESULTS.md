@@ -15,6 +15,18 @@
 
 ![Counters caught by hands played](../results/hands_to_catch.png)
 
+## The score
+
+| Evidence | What it asks | Weight |
+|---|---|---|
+| Bets | Does each bet follow the count, given the bet before? | 0.96 |
+| Money | Is more money out when the count is good? | 0.69 |
+| Presence | Does the player join and leave with the count? | 0.47 |
+| Decisions | Do insurance and close plays, such as 16 against a 10, follow the count? | 0.34 |
+| Mistakes | How many basic strategy mistakes, per 10 decisions? | -2.73 |
+
+The total an alert needs falls as more rounds are watched: early luck is common, and a match that lasts is not.
+
 ## What changed from version 0.7
 
 The weights and alert lines are the same. What changed is what happens when cards are read wrongly. Two facts about the game do the work, and neither needs a second camera or a person checking.
@@ -39,7 +51,7 @@ False alarms rise towards the 1% the lines are set for. The old version flagged 
 
 A separate attack test, written without sight of the fix, went from 59% to 77% caught on faulty feeds, with no more ordinary players flagged.
 
-**Real reader output.** On drawn video of the hardest card design, the counter missed by version 0.7 (score 59) is now flagged (81). None of the ordinary players in the drawn sessions was flagged. On the one real table video the score is still far below the line, and the program now says that it cannot judge that feed.
+**Real reader output.** On drawn video of the hardest card design, the counter missed by version 0.7 (score 59) is now flagged (81). Every player flagged on drawn video also scored 78 or more on the true cards. On the one real table video the score is still far below the line, and the program now says that it cannot judge that feed.
 
 **It says when it cannot judge.** If the dealer or a player's own cards contradict the play in more than 12% of rounds, a low score is shown as "cannot judge" and never as "no sign". The same happens when a shuffle was missed or the number of decks is wrong, and scoring stops until the next shuffle. In 3,240 perfectly read sessions this never appeared.
 

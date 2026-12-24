@@ -171,10 +171,11 @@ def reasons(x: np.ndarray, rows: np.ndarray) -> list[str]:
     z = max(v["z_bets"], v["z_money"])
     if z >= 2:
         hi, lo = bet[tc >= 2], bet[tc < 1]
-        text = f"Bets track the count {z:.1f} standard deviations better than chance"
+        text = f"Bets follow the count {z:.1f} standard deviations better than chance."
         if len(hi) and len(lo) and hi.mean() > lo.mean():
-            text += f": average {hi.mean():,.0f} at true count 2 or more, {lo.mean():,.0f} below 1"
-        found.append((100 + z, text + "."))
+            text = (f"Bets {hi.mean() / lo.mean():.1f} times as much when the cards favour the player: {hi.mean():,.0f} on average "
+                    f"at true count 2 or more, {lo.mean():,.0f} below 1. That fits the count {z:.1f} standard deviations better than chance.")
+        found.append((100 + z, text))
     if v["z_presence"] >= 2:
         out = rows[rows[:, PLAYED] == 0]
         found.append((100 + v["z_presence"], "Plays when the count is good and stays out when it is bad: average true "

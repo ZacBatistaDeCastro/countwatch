@@ -189,3 +189,10 @@ def test_terminal_session(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Ann wins 10" in out and "Ann: score" in out and "! Do not know 'oops'" in out
     assert json.loads(path.read_text().splitlines()[-1]) == {"type": "round_end"}
+
+
+def test_bets_may_be_listed_with_commas():
+    t = ManualTable(players=2)
+    assert t.command("b 1 10, 2 5") == "Bets: P1 10. Bets: P1 10, P2 5."
+    t.command("b 10, 2 5")                      # both have a bet, so the 5 is a card
+    assert t.bets == {1: 10, 2: 10} and t.hands[(2, 0)].cards == ["5"]

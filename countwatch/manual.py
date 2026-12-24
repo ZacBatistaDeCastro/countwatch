@@ -302,7 +302,14 @@ class ManualTable:
 
         def change():
             seen = self.seen.copy()
-            said = [self._statement(p) for p in parts]
+            said, betting = [], False
+            for p in parts:
+                # "b 1 10, 2 5" means two bets, unless spot 2 has one already and the 5 is its card.
+                if (betting and len(p) == 2 and p[0].isdigit() and int(p[0]) in self.seats and int(p[0]) not in self.bets
+                        and _AMOUNT.fullmatch(p[1])):
+                    p = ["b", *p]
+                betting = _VERBS.get(p[0].lower()) == "bet"
+                said.append(self._statement(p))
             if self.dealing:
                 self._replace_round(dealing_order(self.events[self.round_start:]))
             limit = 4 * self.rules.decks

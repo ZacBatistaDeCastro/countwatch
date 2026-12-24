@@ -50,7 +50,7 @@ a { color: var(--tc); }
 #place { min-width: 12ch; font-variant-numeric: tabular-nums; }
 
 #felt-box { padding: 0; overflow-x: auto; background: var(--room); border: 0; }
-#felt { display: block; width: 100%; min-width: 620px; }
+#felt { display: block; width: 100%; }
 #felt text { fill: var(--ink); font-variant-numeric: tabular-nums; }
 #felt .print { fill: var(--felt-line); font: 600 15px Georgia, "Times New Roman", serif; letter-spacing: 3px; }
 #felt .print.fine { font-size: 11px; letter-spacing: 2px; }
@@ -73,6 +73,7 @@ a { color: var(--tc); }
 #alarm strong { font-size: 16px; }
 #alarm span { flex: 1 1 300px; }
 #alarm button { background: #fff; color: #7d1c12; border-color: #fff; font-weight: 600; }
+#story { min-height: 32px; font-size: 16px; } #story span { flex: 1 1 300px; } #story button { font-size: 14px; }
 #warning { padding: 9px 12px; border-radius: 6px; background: #4a3a14; border: 1px solid var(--watch); }
 
 .count { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
@@ -133,10 +134,10 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
 .headline { display: flex; flex-wrap: wrap; gap: 12px 36px; margin-top: 16px; }
 .headline b { display: block; font-size: 40px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
 .headline span { display: block; max-width: 26ch; }
+#results.waits { grid-template-columns: minmax(0, 1fr) 372px; }
 .rate { width: 34%; min-width: 90px; vertical-align: middle; }
-.waiting { margin-top: 16px; padding: 18px; border: 1px dashed var(--axis); border-radius: 6px; }
 
-@media (max-width: 1080px) { #screen, #results { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1080px) { #screen, #results, #results.waits { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { main { padding: 8px; } .count .big dd { font-size: 34px; } }
 </style>
 </head>
@@ -154,6 +155,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
 <div id="screen" role="tabpanel" aria-labelledby="tab-screen">
   <div class="left">
     <p id="warning" role="status" hidden></p>
+    <div class="row" id="story" hidden></div>
     <div class="stage">
       <section class="panel" id="felt-box" aria-label="Table"><svg id="felt" viewBox="0 0 1000 440" role="group"></svg></section>
       <div id="alarm" role="alert" hidden></div>
@@ -161,7 +163,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
 
     <section class="panel" id="entry" hidden aria-label="Manual entry">
       <form class="row" id="form">
-        <input class="command" id="command" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="b 1 10   then   1 K 7, 2 5 5, d 6   then   end">
+        <input class="command" id="command" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Bets, cards, then end">
         <button type="submit">Enter</button>
         <button type="button" data-command="same">Same bets</button>
         <button type="button" data-command="end">End round</button>
@@ -169,6 +171,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
         <button type="button" data-command="undo" id="undo">Undo</button>
         <a class="small" href="/api/session.jsonl" download="session.jsonl">Download session</a>
       </form>
+      <p class="quiet small" style="margin-top:8px">A round: <code>b 1 10, 2 5</code> bets, <code>1 K 7, 2 5 5, d 6</code> cards, <code>2 9, d T 4</code> more cards, <code>end</code></p>
       <p id="said" role="status"></p>
       <details><summary>Commands</summary><pre id="help"></pre></details>
       <p class="quiet small" id="saved"></p>
@@ -233,8 +236,8 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
   </div>
 </div>
 <div id="results" role="tabpanel" aria-labelledby="tab-results" hidden>
-  <section class="panel" id="real" aria-label="Real sessions"></section>
   <section class="panel" id="simulated" aria-label="Simulated players"></section>
+  <section class="panel" id="real" aria-label="Real sessions"></section>
 </div>
 </main>
 
@@ -295,7 +298,7 @@ function asOf(p, i) {
   return { k, score, state, hands: k + 1, crossed, reasons: k >= 0 ? why(p, k) : [] };
 }
 const why = (p, k) => p.reason_log[k].map(i => data.reason_text[i]);
-const stateTag = s => el("span", { className: "state " + s }, s === "alert" ? "ALERT" : s);
+const stateTag = s => el("span", { className: "state " + s }, s === "alert" ? "ALERT" : s === "early" ? "too early" : s);
 const live = () => data.mode === "manual" && following;
 const number = i => data.rounds[i].round + 1;
 /* The last round whose scores are known. Nothing on the screen uses a later one. */
@@ -363,8 +366,9 @@ function draw() {
   const tile = (k, v, cls = "") => el("div", { className: cls }, el("dt", {}, k), el("dd", {}, v));
   const shoe = live() ? data.live.shoe : data.rounds[pos]?.shoe ?? 1;
   $("tiles").replaceChildren(tile("Running count", running(now.running), "big"),
-    tile("True count, per deck left", signed(now.tc), "big" + (now.tc >= 2 ? " hot" : "")),
-    tile("Shoe", String(shoe)), tile("Decks left", now.decks.toFixed(1)));
+    tile(live() || step != null ? "True count, per deck left" : "True count, round over", signed(now.tc), "big" + (now.tc >= 2 ? " hot" : "")),
+    tile("Shoe, decks left", `${shoe}, ${now.decks.toFixed(1)}`),
+    data.rounds[pos] && !live() ? tile("True count at the bets", signed(data.rounds[pos].tc_before), data.rounds[pos].tc_before >= 2 ? "hot" : "") : "");
   const gone = Math.max(0, Math.min(1, 1 - now.decks / t.decks));
   $("shoe").firstElementChild.style.width = `${100 * gone}%`;
   $("shoe").setAttribute("aria-label", `${Math.round(100 * gone)}% of the shoe dealt`);
@@ -378,6 +382,7 @@ function draw() {
   $("warning").hidden = !notes.length;
   $("warning").textContent = notes.join(" ");
 
+  if (data.demo) drawStory(i);
   drawFelt(now, i);
   drawControls(manual);
   if (manual) drawEntry();
@@ -386,8 +391,27 @@ function draw() {
   drawAlerts(i);
   drawChart();
   if ($("figures").open) drawFigures();
-  $("foot").textContent = `Alert line ${data.alert_line}, watch from ${data.watch_line}. "Early" means too few hands or shoes to judge. "Can't judge" means the feed has faults, so a low score means nothing. `
+  $("foot").textContent = `Alert line ${data.alert_line}, watch from ${data.watch_line}. "Too early" means too few hands or shoes to judge. "Can't judge" means the feed has faults, so a low score means nothing. `
     + `"No sign" does not clear anyone. A score is a reason for a person to look, not proof, and counting is legal.`;
+}
+
+/* The demo asks a question before it gives the answer. */
+function drawStory(i) {
+  const caught = data.players.find(p => asOf(p, i).crossed != null), said = $("truth").checked;
+  const top = p => Math.max(...data.rounds.slice(0, i + 1).map(r => own(r.bets, p.player) || 0));
+  const text = el("span", {}), more = [];
+  if (!caught) text.textContent = `One of these ${["", "", "two", "three", "four", "five", "six", "seven"][data.players.length]} is counting cards. Can you spot them before the software does?`;
+  else {
+    const bold = data.players.filter(p => p !== caught).reduce((a, b) => top(a) >= top(b) ? a : b), s = asOf(bold, i);
+    text.textContent = `${bold.player} bets up to ${money(top(bold))} and scores ${s.score.toFixed(0)}. ${caught.player} has never bet more than ${money(top(caught))} and is flagged. What matters is when the big bets come.`;
+    for (const p of [bold, caught]) more.push(el("button", { type: "button", onclick: () => { selected = p.player; draw(); } }, `See ${p.player}'s bets`));
+    more.push(el("button", { type: "button", onclick: () => { $("truth").checked = !said; draw(); } }, said ? "Hide the answers" : "Show the answers"));
+  }
+  $("story").hidden = false;
+  const key = text.textContent + said;
+  if ($("story").dataset.key === key) return;       // keeps the focus on a button that was just used
+  $("story").dataset.key = key;
+  $("story").replaceChildren(text, ...more);
 }
 
 const CHIPS = [[1000, "#d9a520"], [500, "#6d4a94"], [100, "#26282b"], [25, "#2f8257"], [5, "#b03a35"], [1, "#d8d2c4"]];
@@ -410,30 +434,38 @@ function fan(cards, middle, y, room) {
 }
 /* The table as the ceiling camera sees it: dealer at the top, first seat on the right. */
 function drawFelt(now, i) {
+  const narrow = $("felt-box").clientWidth < 600;       // a phone: seats in rows of three instead of an arc
   const svg = $("felt"), focused = document.activeElement?.dataset?.seat;
   const add = (...a) => { const n = mark(...a); svg.append(n); return n; };
   svg.replaceChildren();
   svg.setAttribute("aria-label", `Dealer shows ${now.dealer.join(" ") || "no cards"}. Running count ${running(now.running)}.`);
-  add("path", { d: "M20 6H980V215C980 360 770 438 500 438S20 360 20 215Z", fill: "var(--rail)" });
-  add("path", { d: "M36 6H964V213C964 348 760 422 500 422S36 348 36 213Z", fill: "var(--felt)" });
-  add("path", { d: "M36 6H964V20H36Z", fill: "var(--felt-2)" });
-  add("path", { id: "arc", d: "M190 92Q500 176 810 92", fill: "none" });
-  const pays = data.rules.blackjack_pays === 1.5 ? "3 TO 2" : data.rules.blackjack_pays === 1.2 ? "6 TO 5" : `${data.rules.blackjack_pays} TO 1`;
-  for (const [text, dy, cls] of [[`BLACKJACK PAYS ${pays}`, 0, "print"], [`DEALER ${data.rules.dealer_hits_soft_17 ? "HITS" : "STANDS ON"} SOFT 17`, 19, "print fine"]]) {
-    const p = add("text", { dy, "text-anchor": "middle", class: cls }), on = mark("textPath", { href: "#arc", startOffset: "50%" }, text);
-    p.append(on);
-  }
-  svg.append(...fan(now.dealer, 500, 28, 260));
-  const dealt = total(now.dealer);
-  add("text", { x: 500, y: 102, "text-anchor": "middle", class: "on-felt" }, now.dealer.length ? `Dealer ${dealt}` : "Dealer");
-
   const seats = data.players.map(p => p.player);
   const spots = now.spots.length ? now.spots : [];
   const highest = Math.max(...spots.map(s => s.spot), seats.length, 3);
+  const lines = Math.ceil(highest / 3), tall = 116 + 178 * lines, centre = narrow ? 270 : 500;
+  svg.setAttribute("viewBox", narrow ? `0 0 540 ${tall}` : "0 0 1000 440");
+  if (narrow) {
+    add("rect", { width: 540, height: tall, rx: 14, fill: "var(--rail)" });
+    add("rect", { x: 8, y: 0, width: 524, height: tall - 8, rx: 10, fill: "var(--felt)" });
+  } else {
+    add("path", { d: "M20 6H980V215C980 360 770 438 500 438S20 360 20 215Z", fill: "var(--rail)" });
+    add("path", { d: "M36 6H964V213C964 348 760 422 500 422S36 348 36 213Z", fill: "var(--felt)" });
+    add("path", { d: "M36 6H964V20H36Z", fill: "var(--felt-2)" });
+    add("path", { id: "arc", d: "M190 92Q500 176 810 92", fill: "none" });
+    const pays = data.rules.blackjack_pays === 1.5 ? "3 TO 2" : data.rules.blackjack_pays === 1.2 ? "6 TO 5" : `${data.rules.blackjack_pays} TO 1`;
+    for (const [text, dy, cls] of [[`BLACKJACK PAYS ${pays}`, 0, "print"], [`DEALER ${data.rules.dealer_hits_soft_17 ? "HITS" : "STANDS ON"} SOFT 17`, 19, "print fine"]]) {
+      const p = add("text", { dy, "text-anchor": "middle", class: cls }), on = mark("textPath", { href: "#arc", startOffset: "50%" }, text);
+      p.append(on);
+    }
+  }
+  svg.append(...fan(now.dealer, centre, narrow ? 14 : 28, 260));
+  const dealt = total(now.dealer);
+  add("text", { x: centre, y: narrow ? 90 : 102, "text-anchor": "middle", class: "on-felt" }, now.dealer.length ? `Dealer ${dealt}` : "Dealer");
   const r = data.rounds[pos];
   for (const s of spots) {
     const at = highest === 1 ? 0 : 1 - 2 * (s.spot - 1) / (highest - 1);
-    const x = 500 + (highest > 5 ? 398 : 384) * at, y = 192 - 62 * at * at, room = Math.min(780 / highest, 170);
+    const x = narrow ? 95 + 175 * ((s.spot - 1) % 3) : 500 + (highest > 5 ? 398 : 384) * at;
+    const y = narrow ? 104 + 178 * Math.floor((s.spot - 1) / 3) : 192 - 62 * at * at, room = narrow ? 172 : Math.min(780 / highest, 170);
     const p = data.players.find(q => q.player === s.player), state = p ? asOf(p, i) : null;
     const g = add("g", { class: `seat ${state?.state === "alert" ? "alert" : state?.state === "watch" ? "watch" : ""}${s.player === selected ? " selected" : ""}`,
       tabindex: 0, role: "button", "data-seat": s.player,
@@ -537,7 +569,7 @@ function drawReasons(i) {
     $("parts").replaceChildren(...PARTS.flatMap(([label], k) => [el("dt", {}, label), bar(parts[k]), el("dd", { className: "num" }, signed(parts[k]))]),
       el("div", { className: "rule" }), el("dt", {}, "Total"), bar(sum, need), el("dd", { className: "num" }, signed(sum)));
     $("why-note").textContent = p.alert_from == null || s.k < p.alert_from ? `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. No alert is possible until ${data.min_hands} rounds have been watched.`
-      : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. An alert needs a total of ${need.toFixed(1)}, the mark on the last bar.`;
+      : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. An alert needs a total of ${need.toFixed(1)}, the mark on the last bar. The mark drops as more rounds are seen.`;
   }
   $("why").replaceChildren(...list.map(t => el("li", {}, t)));
 }
@@ -555,7 +587,7 @@ function drawAlerts(i) {
   if (top) {
     const go = el("button", { type: "button" }, "Show the evidence");
     go.addEventListener("click", () => { selected = top.p.player; seek(top.at); });
-    $("alarm").replaceChildren(el("strong", {}, `Alert: ${top.p.player}, round ${number(top.at)}`), el("span", {}, why(top.p, top.k)[0] || "Score above the alert line."), go);
+    $("alarm").replaceChildren(el("strong", {}, `Alert: ${top.p.player}, round ${number(top.at)}`), el("span", {}, (why(top.p, top.k)[0] || "Score above the alert line.").split(" That fits")[0]), go);
   }
   $("log").replaceChildren(...alerts.map(({ p, k, at }) => {
     const go = el("button", { type: "button" }, `Round ${number(at)}: ${p.player}`);
@@ -712,6 +744,11 @@ function drawFigures() {
   body.replaceChildren(...rows);
 }
 
+/* Plain names for the results table; the keys are the names used in results/tables.md. */
+const PLAIN = { "Counter, other systems (KO, Zen...)": "Counter, other counting systems", "Counter with cover bets": "Counter who hides some bets",
+  "Back-counter (plays good counts only)": "Stands by, joins only at good counts", "Stress: every disguise at once, no index plays": "Every disguise at once*",
+  "Team big player (secondary)": "Team player called in for big bets*", "card memory": "Bets on recent cards", hunch: "Bets on hunches",
+  "loss chaser": "Raises after losses", "win presser": "Raises after wins", martingale: "Doubles after each loss", flat: "Same bet every time" };
 function drawResults() {
   const pct = (v, d = 0) => `${v.toFixed(d)}%`, head = (value, text) => el("div", {}, el("b", {}, value), el("span", { className: "quiet" }, text));
   const th = (...names) => el("thead", {}, el("tr", {}, ...names.map(([t, num]) => el("th", num ? { className: "num" } : {}, t))));
@@ -725,22 +762,22 @@ function drawResults() {
     el("p", {}, `At the stricter line for strong evidence: ${pct(s.strong_caught)} caught, ${pct(s.strong_false, 2)} wrongly flagged.`),
     el("h3", {}, "Caught, by type of counter"),
     el("table", {}, th(["Player"], [""], ["Caught", 1], ["Usual hands to alert", 1]), el("tbody", {}, ...s.types.map(([t, v, , h]) =>
-      el("tr", {}, el("td", {}, t), rate(v, "var(--score)"), num(pct(v)), num(h ?? "not measured"))))),
+      el("tr", {}, el("td", {}, PLAIN[t] ?? t), rate(v, "var(--score)"), num(pct(v)), num(h ?? "not measured"))))),
+    el("p", { className: "quiet small" }, "* Harder cases, not part of the average above."),
     el("h3", {}, "Wrongly flagged, by type of ordinary player"),
     el("table", {}, th(["Player"], [""], ["Flagged", 1]), el("tbody", {}, ...s.ordinary.map(([t, v]) =>
-      el("tr", {}, el("td", {}, t), rate(v, "var(--ink-2)"), num(pct(v, 1)))))),
-    el("p", { className: "quiet small" }, "\u201cCard memory\u201d players bet on what the last few rounds showed, so their bets really do follow the count a little."));
+      el("tr", {}, el("td", {}, PLAIN[t] ?? t), rate(v, "var(--ink-2)"), num(pct(v, 1)))))),
+    el("p", { className: "quiet small" }, "Players who bet on what the last few rounds showed really do follow the count a little, without knowing it."));
 
   const r = data.results.real, real = $("real");
+  $("results").classList.toggle("waits", !r.rows.length);
+  $("results").prepend(r.rows.length ? real : sim);
   real.replaceChildren(el("h2", {}, "Real sessions"));
   if (r.error) return real.append(el("p", {}, r.error));
   if (!r.rows.length) {
-    const box = el("div", { className: "waiting" }, el("h3", {}, "No real sessions yet"),
-      el("p", {}, "No session of real play with known answers has been added, so there is no real hit rate to show."),
-      el("p", {}, "Each session needs a recording and the truth about every player at the table. Ordinary players matter as much as counters: they show how often the alert is wrong."),
-      el("p", {}, el("code", {}, "python -m countwatch trial game.jsonl --truth P1=counter,P2=ordinary")));
-    box.firstChild.style.marginTop = 0;
-    real.append(box);
+    real.append(el("p", {}, "None yet, so there is no real hit rate to show. This side fills up as games with known answers are recorded."),
+      el("p", {}, "Ordinary players matter as much as counters here: they show how often the alert is wrong."),
+      data.demo ? el("p", {}, el("a", { href: "record.html" }, "Record a game on your phone")) : null);
     return;
   }
   const group = (g, text) => g.players ? head(`${g.alerted} of ${g.players}`, `${text} (95% range ${pct(100 * g.range[0])} to ${pct(100 * g.range[1])})`) : head("none", `tested: ${text}`);
@@ -831,7 +868,7 @@ addEventListener("keydown", e => {
   pause();
   seek(to);
 });
-new ResizeObserver(() => drawChart()).observe($("chart").parentElement);
+new ResizeObserver(() => draw()).observe($("chart").parentElement);
 
 /* Manual entry: the server holds the table, the page sends commands. */
 let sending = Promise.resolve();
@@ -877,7 +914,10 @@ async function poll() {
 }
 
 load(JSON.parse($("session").textContent));
-if (data.demo) { pos = 0; step = 0; }
+if (data.demo) {
+  pos = 0; step = 0;
+  selected = data.players.reduce((a, b) => Math.max(...data.rounds.map(r => own(r.bets, a.player) || 0)) >= Math.max(...data.rounds.map(r => own(r.bets, b.player) || 0)) ? a : b).player;
+}
 drawResults();
 draw();
 if (data.demo && !matchMedia("(prefers-reduced-motion: reduce)").matches) play();

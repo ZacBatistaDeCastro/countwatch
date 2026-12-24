@@ -23,7 +23,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         tmp = Path(tmp)
         export(DEMO, tmp / "demo.html", DEMO_TRUTH, demo=True)
-        page = p.chromium.launch(executable_path=a.browser).new_page(viewport={"width": 1440, "height": 1010}, reduced_motion="reduce")
+        page = p.chromium.launch(executable_path=a.browser).new_page(viewport={"width": 1180, "height": 900}, reduced_motion="reduce")
         page.goto((tmp / "demo.html").as_uri())
         shots = []
 
@@ -32,7 +32,7 @@ def main():
             page.screenshot(path=path, type="jpeg", quality=92)
             shots.append((path, seconds))
 
-        page.evaluate("selected = 'P3'; pos = 0; step = 0; draw()")
+        page.evaluate("selected = 'P2'; pos = 0; step = 0; draw()")
         for r in range(2):                              # two rounds card by card
             for s in range(5, page.evaluate(f"data.deals[{r}].length"), 1):
                 if page.evaluate(f"data.deals[{r}][{s - 1}][0]") == "card":
@@ -44,8 +44,8 @@ def main():
         for r in range(2, alert):                       # then a round at a time
             page.evaluate(f"seek({r})")
             shot(0.16)
-        page.evaluate(f"seek({alert})")
-        shot(4)
+        page.evaluate(f"selected = 'P3'; seek({alert})")
+        shot(3.5)
         page.check("#truth")
         shot(4)
         listing = tmp / "list.txt"

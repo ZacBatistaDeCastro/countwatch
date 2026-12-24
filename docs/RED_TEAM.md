@@ -1,6 +1,6 @@
 # Attacking the detector
 
-One side built the detector. The other tried to beat it, with its own simulator, written from the rules of blackjack and sharing no code with the first. The two agreed on every count, bet and payout in 12,000 rounds, which rules out many coding mistakes.
+One side built the detector. The other tried to beat it, with its own simulator, written from the rules of blackjack and sharing no code with the first. Both sides were written with Claude in separate sessions, so they are not as independent as two teams of people. The two agreed on every count, bet and payout in 12,000 rounds, which rules out many coding mistakes.
 
 **Everything here is simulated, apart from the dice bets noted below.** Both simulators use textbook counters, so agreement between them doesn't show how real counters behave.
 

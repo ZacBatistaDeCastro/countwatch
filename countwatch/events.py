@@ -21,6 +21,8 @@ insurance       player, spot                           only when a bet is made
 action          player, spot, hand, action             hit stand double split surrender
 round_end       net?, unread?                          net is {player: chips won or lost}. unread lists
                                                        players whose stake changed to one not read
+truth           players, date?                         last line of a test game: {player: "counter" or
+                                                       "ordinary"}. Only `trial` reads it, never the score
 
 card.to is "dealer", "burn" or a spot number. card.rank is one of
 A 2 3 4 5 6 7 8 9 T J Q K. card.probs maps ranks to probabilities. A card that
@@ -51,6 +53,7 @@ REQUIRED = {
     "insurance": ("player", "spot"),
     "action": ("player", "spot", "action"),
     "round_end": (),
+    "truth": ("players",),
 }
 ACTIONS = ("hit", "stand", "double", "split", "surrender")
 
@@ -102,6 +105,11 @@ def validate(event: dict) -> dict:
             raise ValueError("card.to must be 'dealer', 'burn' or a spot number")
         if not all(_number(p, 0, 1) for p in (event.get("probs") or {}).values()):
             raise ValueError("card.probs must be between 0 and 1")
+    if kind == "truth":
+        if not isinstance(event["players"], dict) or not all(t in ("counter", "ordinary") for t in event["players"].values()):
+            raise ValueError("truth.players must say counter or ordinary for each player")
+        if not isinstance(event.get("date", ""), str):
+            raise ValueError("truth.date must be text")
     if event.get("confidence") is not None and not _number(event["confidence"], 0, 1):
         raise ValueError("confidence must be between 0 and 1")
     if kind == "bet" and not (_number(event["amount"], 0, 1e9) and event["amount"] > 0):

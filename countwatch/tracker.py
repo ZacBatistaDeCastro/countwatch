@@ -150,6 +150,9 @@ class Tracker:
         if self.dealing:            # bets already down for the next deal stay down
             self._clear_round()
 
+    def _on_truth(self, e):
+        pass            # the answers of a test game never reach the score
+
     def _log(self, player) -> PlayerLog:
         return self.logs.setdefault(player, PlayerLog(player))
 

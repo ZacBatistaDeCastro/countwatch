@@ -1,5 +1,25 @@
 # Testing at home
 
+## The quick version: one evening
+
+Fun, and a first real line in the results. It proves little on its own.
+
+You need two friends, 2 decks and chips. One friend counts, the other bets as they like, and you deal and record.
+
+1. Print the counter card and give it to the friend who counts: `python scripts/bet_card.py --decks 2 --spread 8 --unit 5 --chips white=1,red=5,green=25,black=100`, then open `docs/bet_card.html`. The table on it does the arithmetic, but the friend needs some practice at keeping the tally first.
+2. Open the recorder on a phone: `https://zacbatistadecastro.github.io/countwatch/record.html`, or `docs/record.html` on a laptop. Choose 2 players and 2 decks.
+3. Deal 5 shuffles, about 50 rounds. Before each deal tap every bet, then tap each card as it lands. A round of two players takes 10 to 15 taps. **The bets matter most**, so check them before you tap "Bets are right".
+4. Tap Finish, say who was counting, save the file and move it to the project folder. Then:
+
+   ```
+   python -m countwatch trial game-2027-01-10-2030.jsonl
+   python -m countwatch replay game-2027-01-10-2030.jsonl     # watch it on the operator screen
+   ```
+
+The recorder shows no count and no score. It works out whose turn it is, fills in every hit, and Undo goes back as far as you like. The game is kept on the phone until you delete it, even if the page closes. Tap "Not seen" for a card you missed. After a shuffle, always tap Shuffled: without it nothing can be scored.
+
+## The full version
+
 This is a test in three stages. Each stage checks one part, so that when something fails you know which part it was.
 
 | Stage | What it tests | Works today |
@@ -86,7 +106,7 @@ As a first target, aim for under 1% missed cards and under 1% misreads that chan
 
 ## Stage 3: blind test with two friends
 
-One friend secretly follows a card that says how to bet with the count. The other secretly follows an ordinary style: the same bet, whim, raising after losses, or raising after wins. You deal and type. You do not know who is who.
+One friend secretly follows a card that says how to bet with the count. The other secretly follows an ordinary style: the same bet, whim, raising after losses, or raising after wins. You deal and record. You do not know who is who. The whole test is 25 shuffles, about 250 rounds, so spread it over several evenings.
 
 ### Prepare
 
@@ -106,15 +126,15 @@ One friend secretly follows a card that says how to bet with the count. The othe
 
    This makes 5 recordings of 5 shuffles. Each friend opens only their own slip in `footage/sealed/`. Nobody opens `SEALED_do_not_open.csv` until the end. Leave out `--seed`, because anyone who knows the seed can repeat the draw.
 
-A role stays the same for a whole recording. The program builds up evidence about a person over many hands, so do not swap roles in the middle of a file. Start a new file for each recording, for example `--save game1.jsonl`.
+A role stays the same for a whole recording. The program builds up evidence about a person over many hands, so do not swap roles in the middle of a file. Start a new recording each time.
 
 ### Play
 
 - Shuffle after about three quarters of the cards. With two players this gives about 10 rounds per shuffle.
 - Both friends play every round, one spot each, without surrender. The card has the same playing rules for both.
-- Type every bet before the deal, and every card and decision.
-- The screen shows scores as you type. Turn it away from the friends, and do not react to it.
-- Before you open the sealed file, write down for each recording who you think counted, **from the final scores only**, and whether each player was flagged. A flag is an alert at any point: a score of 80 or more. "Review first" is not a flag.
+- Record on the [recorder page](record.html): every bet before the deal, and every card and decision. It shows no scores, so you stay blind too. Start a new recording for each block of 5 shuffles.
+- Leave "Who was counting?" empty until the sealed file is open.
+- Before you open the sealed file, save each recording without the answers and run `python -m countwatch score game-....jsonl`. Write down who you think counted, **from the final scores only**, and whether each player was flagged. A flag is an alert at any point: a score of 80 or more. "Review first" is not a flag.
 
 ### How many shuffles
 
@@ -155,10 +175,11 @@ Then open the sealed file and compare. Count every recording, including the ones
 
 ### Add it to the results view
 
-After the sealed file is open, add **every** recording, good or bad:
+After the sealed file is open, open each recording on the recorder page, fill in who was counting and save it. Then add **every** recording, good or bad:
 
 ```
-python -m countwatch trial game1.jsonl --truth P1=counter,P2=ordinary --date 2027-01-15
+python -m countwatch trial game-2027-01-10-2030.jsonl game-2027-01-12-1900.jsonl
+python -m countwatch trial session.jsonl --truth P1=counter,P2=ordinary --date 2027-01-15    # typed with `live`
 python -m countwatch trial                    # print the totals
 ```
 

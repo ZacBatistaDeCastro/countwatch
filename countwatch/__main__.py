@@ -87,8 +87,8 @@ def cmd_trial(a):
         print("removed" if len(kept) < len(rows) else f"{a.remove} is not on file")
         rows = kept
         trials.save(rows, a.file)
-    if a.events:
-        new = trials.score(a.events, trials.parse_truth(a.truth), a.date, a.entry)
+    for path in a.events:
+        new = trials.score(path, trials.parse_truth(a.truth), a.date, a.entry)
         rows = trials.add(rows, new)
         trials.save(rows, a.file)
         for r in new:
@@ -212,8 +212,8 @@ def main(argv=None):
 
     from .trials import DEFAULT as TRIALS
     p = sub.add_parser("trial", help="add a real session with known answers to the results view")
-    p.add_argument("events", nargs="?", help="recording of a real session; leave out to print the totals")
-    p.add_argument("--truth", default="", metavar="P1=counter,P2=ordinary", help="what every player at the table really was")
+    p.add_argument("events", nargs="*", help="recordings of real sessions; leave out to print the totals")
+    p.add_argument("--truth", default="", metavar="P1=counter,P2=ordinary", help="what every player at the table really was. Not needed if the recorder page saved it")
     p.add_argument("--date", default="", help="when it was played, for example 2027-01-15")
     p.add_argument("--entry", default="typed", choices=("typed", "camera"), help="how the cards and bets were read")
     p.add_argument("--file", default=str(TRIALS), help="results file")
