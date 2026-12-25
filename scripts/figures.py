@@ -302,8 +302,8 @@ def main():
         path = ROOT / p
         path.write_text(fill(path.read_text(encoding="utf-8"), values), encoding="utf-8")
     subprocess.run([sys.executable, "-m", "countwatch", "demo", "--out", "docs/simulated.html"], cwd=ROOT, check=True)
-    print("wrote " + ", ".join(PAGES) + " and docs/simulated.html. The two film pages show the same results view:")
-    print("  python -m countwatch footage --out docs/index.html and --out docs/real.html")
+    print("wrote " + ", ".join(PAGES) + " and docs/simulated.html. The three film pages show the same results view:")
+    print("  python -m countwatch footage --out docs/index.html, docs/drawn.html and docs/real.html")
 
 
 if __name__ == "__main__":

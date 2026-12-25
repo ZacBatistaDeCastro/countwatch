@@ -6,13 +6,13 @@
 
 Low cards leaving the deck help the player, and high cards leaving help the casino. A counter keeps a running tally of both, the *count*, and bets more when it is high. Nobody can see that tally. They can see the bets. Casinos deal from a *shoe* of up to eight decks, so what matters is the *true count*: the count divided by the decks still to come. At +2 or more the odds usually favour the player.
 
-![A drawn table film with boxes round every card and chip. The count moves beside it, and player P3 sets off an alert at round 28](docs/demo.gif)
+![Film of a real blackjack table with boxes round every card and chip. The count moves beside it, and player P2 sets off an alert at round 20](docs/demo.gif)
 
-This film is drawn and its players are simulated, but every box, name and confidence is what the camera reader saw in it. It got all 319 cards and all 83 bets right. It was trained on drawings of this same deck, so take that as a look at how it works, not how well. The figures for real tables are below.
+This is a real six-deck practice game, dealt by hand and filmed by [A1 Blackjack](https://www.youtube.com/watch?v=oKguZPl6oO0). P2 is counting cards. P1 and P3 bet the same every time. Every box, name and confidence is what the camera reader saw, mistakes included, and no card or bet is typed in. P2 is flagged at round 20, about 11 minutes into the game, and ends on 100. P1 and P3 end on 0.
 
-P2 bets up to 500 and scores 1 at that moment. P3 has never bet more than 175 and is flagged. Big bets aren't the sign of a counter. Bets that follow the count are. In <!--fig demo_runs-->600<!--/fig--> simulated sessions like this one, the counter was flagged within <!--fig demo_rounds-->32<!--/fig--> rounds in <!--fig demo_caught-->76%<!--/fig-->. Of the other players, <!--fig demo_false-->0 of the 1,200<!--/fig--> were.
+The table was set up beforehand and the program was improved on this same film, so this shows it on a table it knows. The misses on new tables are [below](#on-film).
 
-**[Play the film in your browser](https://zacbatistadecastro.github.io/countwatch/)**, watch it [read a hand of real cards](https://zacbatistadecastro.github.io/countwatch/real.html), or step through a [longer simulated game](https://zacbatistadecastro.github.io/countwatch/simulated.html). To run that last one yourself (Python 3.10 or later):
+**[Play the demo in your browser](https://zacbatistadecastro.github.io/countwatch/)**, two minutes. It says which rounds it skips, but the count and the scores cover all 70. There is also a [drawn game](https://zacbatistadecastro.github.io/countwatch/drawn.html), a [hand of real cards](https://zacbatistadecastro.github.io/countwatch/real.html) and a [longer simulated game](https://zacbatistadecastro.github.io/countwatch/simulated.html) at a table of five. To run that last one from the code (Python 3.10 or later):
 
 ```
 git clone https://github.com/ZacBatistaDeCastro/countwatch.git
@@ -20,6 +20,8 @@ cd countwatch
 pip install -r requirements.txt
 python -m countwatch demo
 ```
+
+The drawn film has simulated players. The reader got all 319 cards and all 83 bets in it right, but it was trained on drawings of that same deck. P2 bets up to 500 and scores 1 when the alert comes. P3 has never bet more than 175 and is flagged. Big bets aren't the sign of a counter. Bets that follow the count are. In <!--fig demo_runs-->600<!--/fig--> simulated sessions like this one, the counter was flagged within <!--fig demo_rounds-->32<!--/fig--> rounds in <!--fig demo_caught-->76%<!--/fig-->. Of the other players, <!--fig demo_false-->0 of the 1,200<!--/fig--> were.
 
 ## Why I built this
 
@@ -46,7 +48,7 @@ I've always loved cards and magic. I'm not much of a gambler, but I got hooked o
 | The counter's bets read exactly | 66 of 70 | 43 of 49 |
 | Cards read right | 791 of 792, and 4 that weren't there | 811 of 816, and 2 that weren't there |
 
-Both are 1080p films of real six-deck games, staged by people teaching card counting. Nobody hides anything in them, and they aren't ours to publish. In the 5-seat film the bets of three players who never change theirs were often read 5 or 10 off and marked as unsure, which is why it couldn't judge them. So that nobody else was flagged there says nothing. **The program was improved on these very films, so this shows what it can do on a table it was tuned for, not how it does on hands it hasn't seen.** The next two tests are for that, and it failed both.
+Both are 1080p films of real six-deck games, staged by people teaching card counting. Nobody hides anything in them, and neither film is mine. The 3-seat film is the one at the top of this page. The demo is a second reading of it, made afterwards and not live, with the same alert: 67 of the counter's 70 bets right, 1 card missed and 1 that wasn't there. In the 5-seat film the bets of three players who never change theirs were often read 5 or 10 off and marked as unsure, which is why it couldn't judge them. So that nobody else was flagged there says nothing. **The program was improved on these very films, so this shows what it can do on a table it was tuned for, not how it does on hands it hasn't seen.** The next two tests are for that, and it failed both.
 
 **First runs on new tables.** Each film is read once by a build that has never seen it, with no card or bet typed in and the build fixed beforehand. The table map, chip values and shuffles are given by hand. The result goes in this table whether it passed or failed.
 
@@ -224,4 +226,4 @@ Designed and directed by [Zac Batista de Castro](https://github.com/ZacBatistaDe
 
 Earlier work: "Who's Counting?" (Zutis and Hoey, 2009) correlated bets with the running count on staged games. DeepGamble (arXiv 2012.08011) read cards and bets from video. CounterAttack (University of California, Irvine) did the same as a student project.
 
-The cards in the drawn film are [Adrian Kennard's](https://www.me.uk/cards/) (CC0). The film of real cards is © 2024 Maksim Ivanovic, from [OpenCV-Blackjack-Counter](https://github.com/mivan50/OpenCV-Blackjack-Counter) (MIT licence). The camera models were trained partly on other people's pictures: [credits](docs/MODEL_CREDITS.md). This repository: [MIT licence](LICENSE).
+The cards in the drawn film are [Adrian Kennard's](https://www.me.uk/cards/) (CC0). The film of the real game is by [A1 Blackjack](https://www.youtube.com/watch?v=oKguZPl6oO0). It belongs to them, and the licence below doesn't cover it. The film of a hand of real cards is © 2024 Maksim Ivanovic, from [OpenCV-Blackjack-Counter](https://github.com/mivan50/OpenCV-Blackjack-Counter) (MIT licence). The camera models were trained partly on other people's pictures: [credits](docs/MODEL_CREDITS.md). This repository: [MIT licence](LICENSE).

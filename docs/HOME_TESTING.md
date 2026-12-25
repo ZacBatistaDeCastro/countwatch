@@ -185,7 +185,7 @@ python -m countwatch trial                    # print the totals
 
 This writes `results/real_sessions.json`, which the results view of the operator screen reads. It holds player numbers, scores and the known answers, with no names, cards or bets. The recordings themselves are not committed: they hold whatever you typed as a player's id. Real and simulated figures are never mixed. The same recording added twice counts once, and `--remove SESSION` takes one out. If the bets came from the camera, add `--entry camera`.
 
-To update the published pages as well, run `python -m countwatch demo --out docs/simulated.html`, `python -m countwatch footage --out docs/index.html` and `python -m countwatch footage --out docs/real.html`, and commit all three with `results/real_sessions.json`.
+To update the published pages as well, run `python -m countwatch demo --out docs/simulated.html`, `python -m countwatch footage --out docs/index.html`, `python -m countwatch footage --out docs/drawn.html` and `python -m countwatch footage --out docs/real.html`, and commit all four with `results/real_sessions.json`.
 
 Totals are shown as "3 of 4", with the range that so few sessions still allow. Don't change the detector in response to these sessions and then count them again: they would no longer be a test.
 
