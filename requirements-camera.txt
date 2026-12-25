@@ -1,3 +1,4 @@
 -r requirements.txt
 opencv-python-headless>=4.8
 onnxruntime>=1.17
+numba>=0.60

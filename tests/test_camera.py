@@ -116,11 +116,115 @@ def test_round_logic_double_stand_and_split():
         lambda g: g.card(track("8", 20), 1, 5), lambda g: g.card(track("5", 20), 2, 10)])
     assert events[:3] == ["player_joined", "bet", "player_joined"]
     logic.hands[1][0].tracks[1].x = 150             # the second 8 is moved aside
-    assert [e["action"] for e in logic.splits()] == ["split"]
     events = play(logic, [lambda g: g.card(track("K", 20), 1, 10), lambda g: g.card(track("9", 170), 1, 10),
                           lambda g: g.card(track("T", 40), 2, 20), lambda g: g.card(track("7", 90), "dealer", None), lambda g: g.end()])
-    assert events == [("card", None, 0), ("card", None, 1), ("action", "stand", 0), ("action", "stand", 1),
+    assert events == [("action", "split", 0), ("card", None, 0), ("card", None, 1), ("action", "stand", 0), ("action", "stand", 1),
                       ("action", "double", 0), ("card", None, 0), ("card", None, 0), "round_end"]
+
+
+def dealt(first, second, up="9", apart=20, bet=10.0):
+    """One player with two cards, `apart` mm from each other, against a dealer's card."""
+    g = RoundLogic([1])
+    g.open({1: (bet, 1.0)})
+    for rank, x, to in ((first, 0, 1), (up, 0, "dealer"), (second, apart, 1)):
+        g.card(track(rank, x), to, bet)
+    return g
+
+
+def acts(events):
+    return [(e["action"], e.get("confidence", 1.0)) for e in events if e["type"] == "action"]
+
+
+def test_a_pair_far_apart_that_gets_no_card_was_not_split():
+    g = dealt("K", "Q", apart=90)
+    assert acts(g.card(track("7", 90), "dealer", None)) == [("stand", 1.0)]
+
+
+def test_the_split_hand_that_is_dealt_to_first_keeps_the_number():
+    g = dealt("8", "8", apart=150)
+    first = g.card(track("3", 170), 1, 20)
+    assert acts(first) == [("split", 1.0)] and first[-1]["hand"] == 0
+    assert g.card(track("5", 20), 1, 20)[-1]["hand"] == 1
+
+
+def test_a_crosswise_card_on_a_pair_is_a_double_and_not_a_split():
+    g, k = dealt("5", "5", apart=80), track("8", 90)
+    k.up = 90
+    assert acts(g.card(k, 1, None)) == [("double", 1.0)]
+
+
+def test_doubtful_doubles_say_so():
+    assert acts(dealt("6", "5").card(track("9", 40), 1, None)) == [("hit", .5)]         # no chips read, and never a crosswise card
+    assert acts(dealt("6", "5").card(track("9", 40), 1, 10)) == [("hit", 1.0)]
+    assert acts(dealt("6", "5").card(track("9", 40), 1, 20)) == [("double", 1.0)]
+    g = dealt("6", "5")
+    g.crosswise = True                                                                  # doubles lie crosswise at this table
+    assert acts(g.card(track("9", 40), 1, 20)) == [("double", .5)]
+    g = dealt("6", "5")
+    g.staked[1] = 50.0                                                                  # the bet was misread, no chips were added
+    assert acts(g.card(track("9", 40), 1, 50)) == [("hit", 1.0)]
+
+
+def test_a_hand_cleared_before_the_dealer_plays_did_not_stand():
+    g = dealt("T", "5")
+    g.gone.add(1)
+    assert acts(g.card(track("7", 90), "dealer", None)) == [("hit", .5)]                # or surrendered
+    g = dealt("9", "2")
+    g.card(track("4", 40), 1, 10)
+    g.gone.add(1)
+    assert acts(g.card(track("7", 90), "dealer", None)) == [("hit", 1.0)]
+
+
+def test_surrender_is_told_from_a_bust_by_the_half_bet_that_is_left():
+    def cleared(left, surrender=True):
+        g = RoundLogic([1, 2], surrender)
+        g.open({1: (10, 1.0), 2: (10, 1.0)})
+        for rank, x, to in (("T", 0, 1), ("6", 200, 2), ("9", 90, "dealer"), ("6", 20, 1), ("5", 220, 2)):
+            g.card(track(rank, x), to, 10)
+        g.gone.add(1)
+        assert acts(g.card(track("4", 240), 2, 10)) == [("hit", 1.0)]                   # the next seat may play on before the chips are paid out
+        g.half_back({1: left})
+        return acts(g.card(track("7", 120), "dealer", None))[:1]
+    assert cleared(5) == [("surrender", 1.0)]
+    assert cleared(0) == cleared(None) == cleared(10) == [("hit", .5)]
+    assert cleared(5, surrender=False) == [("hit", 1.0)]                                # this table doesn't offer it
+
+
+def test_a_guess_is_passed_on_as_one_and_judges_nothing_in_the_hand():
+    g = RoundLogic([1, 2])
+    out = g.open({1: (10, .9)}, guesses={2: (25, .312345)})
+    bets = [e for e in out if e["type"] == "bet"]
+    assert bets == [{"type": "bet", "player": "P1", "spot": 1, "amount": 10, "confidence": .9},
+                    {"type": "bet", "player": "P2", "spot": 2, "amount": 25, "confidence": .312, "unsure": True}]
+    assert all(validate(e) for e in out) and "unread" not in out[-1] and g.bets == {1: 10}
+    for rank, x in (("6", 0), ("5", 20)):
+        g.card(track(rank, x), 2, None)
+    assert acts(g.card(track("4", 40), 2, None)) == [("hit", .5)]                       # as with an unread bet, it may be a double
+    assert "unread" in RoundLogic([1]).open({}, unread=[1])[-1]
+
+
+def test_only_piles_that_were_seen_are_guessed():
+    from types import SimpleNamespace
+
+    from countwatch.camera.bets import Bet
+    found = {1: Bet(50, .9, 50, 50, [], "stack", (0, 0, 0, 0), 0, 50), 2: Bet(None, .3, 25, 75, [], "stack", (0, 0, 0, 0), 0, 75),
+             3: Bet(None, 0, 0, 0, [], "late", (0, 0, 0, 0), 0)}
+    run = SimpleNamespace(asked=SimpleNamespace(bets=lambda *_: found), at=0, until=None)
+    assert CameraRun._bets(run, 0) == ({1: (50, .9)}, [3], {2: (75, .3)})
+
+
+def test_plays_are_told_for_a_seat_whose_bet_cannot_be_read():
+    def seat(*cards):
+        g = RoundLogic([1])
+        g.open({}, unread=[1])
+        for rank, x in cards:
+            g.card(track(rank, x), 1, None)
+        return g
+    assert acts(seat(("8", 0), ("8", 150)).card(track("3", 170), 1, None)) == [("split", 1.0)]
+    g = seat(("6", 0), ("5", 20))
+    assert acts(g.card(track("4", 40), 1, None)) == [("hit", .5)]                       # or a double, as the chips aren't known
+    g.card(track("7", 90), "dealer", None)
+    assert acts(g.card(track("7", 120), "dealer", None)) == [("stand", 1.0)]
 
 
 def test_insurance_is_told_from_a_double_by_the_chips():
@@ -213,6 +317,56 @@ def test_bet_laid_before_the_clear_table_was_seen_is_read():
         assert tray.colours() == wanted
 
 
+LIGHTS = {"lamp": lambda t: (.64, .85, 1) if t > 3 else (1, 1, 1), "flicker": lambda t: (1 + .15 * np.sin(14 * t),) * 3,
+          "camera adjusts itself": lambda t: (1 - .3 * np.sin(t / 3),) * 3}
+
+
+@pytest.mark.parametrize("light", LIGHTS.values(), ids=LIGHTS)
+def test_bets_are_cleared_in_changing_light(light):
+    from countwatch.camera.reader import Chip
+    from countwatch.camera.tracking import Brightness, TrayTracker
+    layout = L.PRESETS["home_2p"]()
+    zone, look = layout.bets[1], Brightness(layout.width, layout.height)
+    tray, rng = TrayTracker(zone), np.random.default_rng(3)
+    x, y = zone.centre
+    table = np.empty((int(layout.height), int(layout.width), 3), np.float32)
+    table[:] = (150, 110, 90)
+    laid = table.copy()
+    laid[int(y) - 20:int(y) + 20, int(x) - 20:int(x) + 20] = 235
+    noise, t = rng.normal(0, 2, table.shape).astype(np.float32), 0.0
+    for picture, chips in ((table, 0), (laid, 1)) * 4:
+        for _ in range(16):
+            t += 1 / 12
+            frame = np.clip(picture * np.float32(light(t)) + np.roll(noise, int(12 * t), 1), 0, 255).astype(np.uint8)
+            tray.light = look.see(frame, np.eye(3), t)
+            tray.unchanged(tray.picture(frame, np.eye(3)))
+            tray.see([Chip(x, y, "white", .9)] * chips, t)
+        assert tray.colours() == ["white"] * chips
+
+
+def test_only_strong_changes_of_light_give_a_warning():
+    from countwatch.camera.tracking import Brightness
+    frame = np.full((300, 500, 3), 120, np.uint8)
+    for swing, warned in ((.05, False), (.2, True)):
+        look = Brightness(500, 300)
+        for i in range(60):
+            look.see((frame * (1 + swing * np.sin(i / 8))).astype(np.uint8), np.eye(3), i / 12)
+        assert look.unsteady == warned
+    assert np.allclose(look.see(np.zeros_like(frame), np.eye(3), 6), look.gain)         # a black picture changes nothing
+
+
+def test_spot_whose_bare_table_was_never_seen_does_not_stop_the_program():
+    """Something moves there from the first picture on, and no chip is ever read."""
+    from countwatch.camera.tracking import TrayTracker
+    tray = TrayTracker(L.PRESETS["home_2p"]().bets[1])
+    rng = np.random.default_rng(1)
+    for i in range(30):
+        light = 60 + 60 * (i % 3) if i < 5 else 60 + 25 * (i % 2 and i < 8)
+        tray.unchanged(np.clip(light + rng.normal(0, 2, (tray.size[1], tray.size[0], 3)), 0, 255).astype(np.uint8))
+        tray.see([], i / 8)
+    assert tray.colours() == []
+
+
 def test_fixed_camera_without_markers():
     from countwatch.camera.markers import FixedView, project
     lay = L.PRESETS["home_2p"]()
@@ -268,6 +422,24 @@ def test_chip_of_the_same_colour_as_the_table_counts():
         tray.unchanged(felt)
         tray.see([Chip(zone.x + 60, zone.y + 60, "red", .8)] * (i > 9), i / 10)
     assert tray.colours() == ["red"]
+
+
+def test_a_chip_that_keeps_changing_colour_is_unknown_and_the_bet_unread():
+    """From a drawn film with strong glare: a white chip read as black made 111 of a bet of 12."""
+    from countwatch.camera.reader import Chip
+    from countwatch.camera.table import UNKNOWN
+    from countwatch.camera.tracking import TrayTracker
+    zone = L.PRESETS["home_2p"]().bets[1]
+    tray = TrayTracker(zone)
+    felt = np.full((tray.size[1], tray.size[0], 3), 60, np.uint8)
+    def see(*colours):
+        for c in colours:
+            tray.unchanged(felt)
+            tray.see([Chip(zone.x + 60, zone.y + 60, c, .8)], 0)
+    see("white", "black", "black", "white", "black")
+    assert tray.colours() == [UNKNOWN]
+    see(*["white"] * 8)                     # the glare is gone
+    assert tray.colours() == ["white"]
 
 
 def test_logo_on_the_felt_is_not_a_card_when_a_chip_covers_part_of_it():
@@ -326,7 +498,7 @@ def test_black_pips_on_dark_felt_are_not_bare_felt():
 def test_card_of_the_next_round_is_not_the_last_one_put_back():
     from countwatch.camera.pipeline import CameraRun
     reader = NoReader()
-    reader.read_chips = reader.read_cards = lambda picture: []
+    reader.read_chips = reader.read_cards = lambda picture, place=None: []
     r = CameraRun(iter(()), L.PRESETS["home_2p"](), reader=reader)
     r.finder.update = lambda frame: np.eye(3)
     r.finder.quality, r.finder.shuffle_visible, r.seen, r.logic.dealing = 1.0, False, 99, True
@@ -448,3 +620,33 @@ def test_a_hand_on_the_table_after_a_shuffle_is_not_taken_for_felt():
             b.zone.update([], t + i / 12)
     b.zone.unchanged(felt)
     assert b.zone.is_bare(b.zone.zone.x + b.zone.zone.w / 2, b.zone.zone.y + b.zone.zone.h / 2)
+
+
+def test_corners_of_one_ace_put_together_by_turns_are_one_card():
+    a, b, c, d = (183, 149), (134, 153), (137, 109), (186, 104)
+    ace = lambda x, y, *points: Card(x, y, 6.0, probs("A"), .9, len(points), points)  # noqa: E731
+    s = Bench()
+    s.show([ace(159, 118, d)], 25)
+    s.show([ace(160, 129, a, c), ace(112, 132, b)], 7)          # not read where it was thought to lie, so two more begin
+    s.show([ace(160, 132, a, c, b), ace(159, 118, d)], 14)      # they may not take its corners from it
+    assert s.got == ["A"]
+    s = Bench()
+    s.show([ace(160, 129, a, b, c, d)], 12)
+    s.show([ace(160, 126, c, a, d), ace(112, 132, b)], 6)
+    s.show([ace(160, 132, a, c, b), ace(159, 118, d)], 3)       # the lone corner is one of these now, but they still lie where the ace does
+    s.show([ace(160, 126, c, a, d), ace(112, 132, b)], 20)
+    assert s.got == ["A"]
+
+
+def test_a_letter_near_the_edge_of_a_card_with_both_ends_in_view_is_its_own():
+    from countwatch.camera.tracking import drop_artwork
+    ace = Card(159, 181, 17, probs("A"), .95, 2, ((129, 196), (176, 211)))            # both corners of one end
+    ghost = Card(162, 185, 26, probs("K"), .82, 1, ((196, 171),))
+    assert drop_artwork([ace, ghost]) == [ace]
+    king = Card(140, 135, 0, probs("K"), .82, 1, ((165, 170),))                       # really lies there, on the other end
+    assert drop_artwork([ace, king]) == [ace, king]
+    b = Bench()
+    b.show([ace], 12)
+    b.show([ace, ghost], 20)
+    b.show([ace], 12)
+    assert b.got == ["A"]

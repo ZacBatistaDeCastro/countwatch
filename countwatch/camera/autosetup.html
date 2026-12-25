@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:">
+<link rel="icon" href="data:,">
+<title>Check the film's setup · Countwatch</title>
+<style>
+:root { color-scheme: light dark; --page: #f9f9f9; --surface: #fff; --ink: #191919; --ink-2: #5c5c5c; --line: #e7e7e7; --axis: #c2c2c2;
+  --hover: #f1f1f1; --field: #fff; --note: #fbb315; --bad: #b9282a; --good: #00805f; --focus: #257de0; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #a6a6a6; --line: #303030;
+  --axis: #555; --hover: #242424; --field: #101010; --bad: #ff8583; --good: #2fc79c; --focus: #338ced; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+h1, h2, p, ul { margin: 0; } h1 { font-size: 18px; } h2 { font-size: 15px; }
+.quiet { color: var(--ink-2); }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+input, button { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--axis); border-radius: 4px; padding: 6px 10px; min-height: 36px; }
+input { width: 100px; font-variant-numeric: tabular-nums; }
+button { cursor: pointer; } button:hover:not(:disabled) { background: var(--hover); } button:disabled { color: var(--ink-2); cursor: default; }
+button[aria-pressed=true] { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#view { position: relative; line-height: 0; background: #000; border-radius: 4px; overflow: hidden; }
+#view img { width: 100%; height: auto; } #view svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+svg .zone { fill: none; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; } svg .bet { fill: rgba(251,179,21,.12); stroke: #fbb315; stroke-width: 2.5; vector-effect: non-scaling-stroke; cursor: move; }
+svg .card { fill: none; stroke: #6cf; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+svg text { fill: #fff; font-family: system-ui, sans-serif; font-weight: 600; paint-order: stroke; stroke: #000; stroke-width: .2em; pointer-events: none; }
+.list { list-style: none; padding: 0; display: grid; }
+.list li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.list li:first-child { border-top: 0; } .list .text { flex: 1 1 320px; } .list label { color: var(--ink-2); font-size: 13px; }
+.said { min-height: 1.45em; } .bad { color: var(--bad); } .good { color: var(--good); }
+#step { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Check the film's setup</h1>
+<p class="quiet">These are guesses. Put right what is wrong, answer the questions, then confirm. Nothing leaves this computer.</p></header>
+<section aria-labelledby="h-view"><h2 id="h-view">Table</h2>
+<div id="view"><img id="frame" alt="The film, with the guessed table map on it"><svg id="map" aria-hidden="true"></svg></div>
+<p class="quiet">Drag a yellow circle to move a betting place. The dashed outlines are the size a card should have there. <span id="at"></span></p>
+<p id="step" aria-label="Move through the film"></p>
+<ul class="list" id="seats"></ul></section>
+<section aria-labelledby="h-shoes"><h2 id="h-shoes">Shoes</h2>
+<p class="quiet">The count starts again at each one. Times are in seconds.</p>
+<ul class="list" id="shoes"></ul></section>
+<section aria-labelledby="h-ask"><h2 id="h-ask">Questions</h2><ul class="list" id="ask"></ul></section>
+<section aria-label="Confirm"><div><button id="confirm">Confirm this setup</button></div><p class="said" id="said" role="status"></p><ul class="quiet" id="notes"></ul></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+let s = null, now = 0, busy = false;
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const el = (tag, text, more = {}) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, more);
+const times = (m, x, y) => { const p = m.map(r => r[0] * x + r[1] * y + r[2]); return [p[0] / p[2], p[1] / p[2]]; };
+function inverse(m) {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m, k = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]].map(r => r.map(v => v / k));
+}
+const view = () => (s.views.filter(v => now >= v.start).pop() || s.views[0]).to_px;
+async function send(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "that did not work");
+  return d;
+}
+async function change(body, done) {
+  if (busy) return; busy = true;
+  try { s = await send("/api/setup", body); $("said").className = "said good"; $("said").textContent = done || "Saved."; }
+  catch (e) { $("said").className = "said bad"; $("said").textContent = e.message; s = await send("/api/setup").catch(() => s); }
+  busy = false; draw();
+}
+function show(t) { now = Math.max(0, t); $("frame").src = "/frame.jpg?t=" + now.toFixed(1); $("at").textContent = `Shown: ${clock(now)}.`; draw(); }
+function shape(points, cls) {
+  const p = document.createElementNS(NS, "polygon");
+  p.setAttribute("points", points.map(q => q.join()).join(" ")); p.setAttribute("class", cls); $("map").append(p); return p;
+}
+function map() {
+  const svg = $("map"), h = view(); svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${s.size[0]} ${s.size[1]}`);
+  const box = z => [[z.x, z.y], [z.x + z.w, z.y], [z.x + z.w, z.y + z.h], [z.x, z.y + z.h]].map(p => times(h, ...p));
+  const word = (text, p) => { const t = document.createElementNS(NS, "text"); t.textContent = text; const big = s.size[0] / 60; t.setAttribute("font-size", big); t.setAttribute("x", p[0] + big * .4); t.setAttribute("y", p[1] + big * 1.2); svg.append(t); };
+  const card = (x, y) => shape(box({ x: x - 31.5, y: y - 44, w: 63, h: 88 }), "card");
+  shape(box(s.zones.dealer), "zone"); word("Dealer", box(s.zones.dealer)[0]); card(0, 0);
+  s.seats.forEach((seat, i) => {
+    const z = s.zones.spots[i + 1]; shape(box(z), "zone"); word(`Seat ${i + 1}`, box(z)[0]); card(...seat.hand);
+    const [x, y, r] = seat.bet, ring = [...Array(48).keys()].map(k => times(h, x + r * Math.cos(k * Math.PI / 24), y + r * Math.sin(k * Math.PI / 24)));
+    const p = shape(ring, "bet"); p.addEventListener("pointerdown", e => drag(e, i));
+  });
+}
+function drag(e, i) {
+  e.preventDefault();
+  const svg = $("map"), back = inverse(view()), place = v => {
+    const b = svg.getBoundingClientRect(); return times(back, (v.clientX - b.left) / b.width * s.size[0], (v.clientY - b.top) / b.height * s.size[1]); };
+  const from = place(e), was = [...s.seats[i].bet], hand = [...s.seats[i].hand];
+  const move = v => { const p = place(v); const by = [p[0] - from[0], p[1] - from[1]];
+    s.seats[i].bet = [was[0] + by[0], was[1] + by[1], was[2]];
+    if (!s.seats[i].share) s.seats[i].hand = [hand[0] + by[0], hand[1] + by[1]];       // a seat added here: nothing is known of its cards
+    map(); };
+  const end = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); change({ seats: s.seats }); };
+  addEventListener("pointermove", move); addEventListener("pointerup", end);
+}
+function row(list, text, ...more) { const li = el("li"); li.append(el("span", text, { className: "text" }), ...more); $(list).append(li); return li; }
+const button = (text, onclick, more = {}) => el("button", text, { type: "button", onclick, ...more });
+function draw() {
+  for (const id of ["seats", "shoes", "ask", "notes"]) $(id).replaceChildren();
+  s.seats.forEach((seat, i) => {
+    const size = d => button(d > 0 ? "Larger circle" : "Smaller circle", () => { seat.bet[2] += 4 * d; change({ seats: s.seats }); });
+    row("seats", seat.share ? `Seat ${i + 1}: cards in ${Math.round(100 * seat.share)}% of rounds, ${seat.printed ? "printed circle" : "circle guessed"}` : `Seat ${i + 1}: added by you. Drag its circle to where the bet goes`, size(-1), size(1),
+      button("Not a seat", () => change({ seats: s.seats.filter(q => q !== seat) }), { disabled: s.seats.length < 2 }));
+  });
+  $("seats").append(el("li"));
+  $("seats").lastChild.append(button("Add a seat", () => {
+    const last = s.seats[s.seats.length - 1], left = [-220, 0], beside = (p, more = []) => [p[0] + left[0], p[1] + left[1], ...more];
+    change({ seats: [...s.seats, { hand: beside(last.hand), bet: beside(last.bet, [last.bet[2]]), printed: false, share: 0 }] }, "Added. Now drag its circle into place.");
+  }, { disabled: s.seats.length > 8 }));
+  s.shoes.forEach((shoe, i) => {
+    const field = k => { const f = el("input", undefined, { type: "number", min: 0, step: "any", value: shoe[k], onchange: () => { const n = s.shoes.map(q => [...q]); n[i][k] = +f.value; change({ shoes: n }); } });
+      const l = el("label", k ? "to " : "from "); l.append(f); return l; };
+    row("shoes", `Shoe ${i + 1}: ${clock(shoe[0])} to ${clock(shoe[1])}`, button("Show start", () => show(shoe[0])), button("Show end", () => show(shoe[1])), field(0), field(1),
+      button("Split at the picture", () => change({ shoes: s.shoes.flatMap(q => q === shoe ? [[q[0], now], [now, q[1]]] : [q]) }),
+        { disabled: now < shoe[0] + 10 || now > shoe[1] - 10, title: "The cards were shuffled at the moment shown above" }),
+      button("Not play", () => change({ shoes: s.shoes.filter(q => q !== shoe) }), { disabled: s.shoes.length < 2 }));
+  });
+  s.questions.forEach((q, i) => {
+    const say = a => button(a === "yes" ? "Yes" : "No", () => change({ answer: [i, a] }));
+    const [yes, no] = [say("yes"), say("no")];
+    yes.setAttribute("aria-pressed", q.answer === "yes"); no.setAttribute("aria-pressed", q.answer === "no");
+    row("ask", q.text, button("Show", () => { show(q.t); scrollTo({ top: 0 }); }), ...(q.until ? [button("Show after", () => { show(q.until); scrollTo({ top: 0 }); })] : []), yes, no);
+  });
+  s.notes.forEach(n => $("notes").append(el("li", n)));
+  $("confirm").textContent = s.checked ? "Confirmed" : "Confirm this setup"; $("confirm").disabled = s.checked;
+  map();
+}
+for (const d of [-60, -10, -2, 2, 10, 60]) $("step").append(button(`${d > 0 ? "+" : "\u2212"}${Math.abs(d)} s`, () => show(now + d)));
+$("frame").onerror = () => { $("said").className = "said bad"; $("said").textContent = "The film has no picture there."; };
+$("confirm").onclick = () => change({ checked: true }, "Confirmed and saved. You can close this page.");
+send("/api/setup").then(d => { s = d; show(s.shoes[0][0] + 12); }).catch(e => { $("said").textContent = e.message; });
+</script>
+</body>
+</html>

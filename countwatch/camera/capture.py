@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import queue
 import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 import cv2
 
@@ -21,15 +22,20 @@ def recording_id(source) -> str:
         return hashlib.sha256(str(path.stat().st_size).encode() + f.read(1 << 22)).hexdigest()[:16]
 
 
-def open_source(source, max_fps: float = 12.0, realtime: bool = False) -> Iterator[tuple[float, object]]:
+def is_camera(source) -> bool:
+    """A camera number or a stream address, not a file."""
+    return isinstance(source, int) or str(source).isdigit() or "://" in str(source)
+
+
+def open_source(source, max_fps: float = 12.0, realtime: bool = False, start: float = 0.0, end: float = float("inf")) -> Iterator[tuple[float, object]]:
     """Yields (seconds, picture).
 
     `source` is a video file, a camera number, or a stream address. Files are read
     completely, at up to `max_fps` frames a second. A live camera, or a file with
-    `realtime`, skips frames when the reader falls behind instead of lagging.
+    `realtime`, skips frames when the reader falls behind instead of lagging. Only the
+    part of a file from `start` to `end` is read, and its seconds count from `start`.
     """
-    live = isinstance(source, int) or str(source).isdigit() or "://" in str(source)
-    if live:
+    if is_camera(source):
         yield from _live(int(source) if str(source).isdigit() else str(source), max_fps)
         return
     if not Path(source).is_file():
@@ -39,14 +45,17 @@ def open_source(source, max_fps: float = 12.0, realtime: bool = False) -> Iterat
         raise ValueError(f"cannot read {source} as video")
     fps = cap.get(cv2.CAP_PROP_FPS)
     fps = fps if 1 <= fps <= 240 else 30.0
+    if start:
+        cap.set(cv2.CAP_PROP_POS_MSEC, 1000 * start)
     n, due, began = -1, 0.0, time.perf_counter()
     try:
         while cap.grab():
             n += 1
             # Phones vary their frame rate, so use the file's own clock when it has one.
             t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
-            if t <= 0 and n:
-                t = n / fps
+            t = t - start if t > 0 or not n else n / fps
+            if t >= end - start:
+                break
             if t + .25 / fps < due:
                 continue
             if realtime:
@@ -61,6 +70,42 @@ def open_source(source, max_fps: float = 12.0, realtime: bool = False) -> Iterat
                 yield t, frame
     finally:
         cap.release()
+
+
+def on_the_side(items: Iterable) -> Iterator:
+    """The same items in the same order, but made in a thread of their own.
+
+    What is done with one item, such as scoring a round, then never holds up the making of the next.
+    """
+    ready: queue.SimpleQueue = queue.SimpleQueue()
+    stop = threading.Event()
+
+    def make():
+        try:
+            for item in items:
+                ready.put((item, None))
+                if stop.is_set():
+                    break
+            ready.put((None, StopIteration()))
+        except BaseException as err:        # raised again where the items are used
+            ready.put((None, err))
+        finally:
+            if hasattr(items, "close"):
+                items.close()
+
+    worker = threading.Thread(target=make, daemon=True)
+    worker.start()
+    try:
+        while True:
+            item, err = ready.get()
+            if isinstance(err, StopIteration):
+                return
+            if err is not None:
+                raise err
+            yield item
+    finally:
+        stop.set()
+        worker.join(2)
 
 
 def _live(source, max_fps) -> Iterator[tuple[float, object]]:

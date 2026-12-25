@@ -3,14 +3,21 @@
 Seeds here start at 80,000,000 and are used by no other script. Results go to
 results/results.json; scripts/report.py turns them into tables and charts.
 
-    python scripts/evaluate.py            everything, about an hour on 4 cores
+    python scripts/evaluate.py            everything, about three hours on 4 cores
+    python scripts/evaluate.py --share 0.25   every ordinary session, a quarter of the rest: half the time
     python scripts/evaluate.py --scale 0.1    a quick look
+
+Finished sessions are kept in results/partial.jsonl, so a run that is stopped picks up
+where it was. The file is only reused for the same detector, seed and scale. It is kept, so a full
+run carries on from one with --share, and scripts/figures.py looks sessions up in it.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
 import time
 from collections import defaultdict
@@ -19,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # one process per core is faster than sharing
 import numpy as np
 
 from countwatch.detector import ALERT_LINE, Detector
@@ -75,12 +83,13 @@ def job(task):
     return row
 
 
-def tasks(scale: float, seed: int = SEED):
+def tasks(scale: float, seed: int = SEED, share: float = 1.0):
     def add(part, kind, n, **kw):
         nonlocal seed
-        for _ in range(max(1, int(n * scale))):
-            seed += 1
-            yield part, kind, seed, kw
+        first, n = seed, max(1, int(n * scale))
+        seed += n                       # the same seeds whatever the share
+        for i in range(n if part == "ordinary" else max(1, int(n * share))):
+            yield part, kind, first + i + 1, kw
     yield from add("ordinary", None, 48000)
     for kind in SOLO_KINDS:
         yield from add("typical", kind, 1200)
@@ -105,21 +114,54 @@ def tasks(scale: float, seed: int = SEED):
         yield from add(f"rules|{preset}", "solo", 900, preset=preset)
 
 
+def fingerprint(seed: int, scale: float) -> str:
+    """Changes when anything that could change a result does."""
+    h = hashlib.sha256(f"{seed} {scale}".encode())
+    files = [f for f in (ROOT / "countwatch").glob("*") if f.suffix in (".py", ".npz") or f.name in ("model.json", "second.json")]
+    for f in sorted([*files, Path(__file__)]):
+        h.update(f.name.encode() + f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def numbered(task):
+    return task[2], job(task)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--share", type=float, default=1.0, help="do only this share of every group but the ordinary players")
     ap.add_argument("--seed", type=int, default=SEED, help="use another range while still changing the detector")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default=str(ROOT / "results" / "results.json"))
     a = ap.parse_args()
-    t0 = time.time()
+    t0, out = time.time(), Path(a.out)
+    out.parent.mkdir(exist_ok=True)
+    partial, mark = out.with_name("partial.jsonl"), fingerprint(a.seed, a.scale)
+    done = {}
+    if partial.exists():
+        lines = partial.read_text().splitlines()
+        if lines and lines[0] == json.dumps({"run": mark}):
+            for line in lines[1:]:
+                try:
+                    seed, row = json.loads(line)
+                except ValueError:      # the last line of a run that was stopped
+                    continue
+                done[seed] = row
+            print(f"carrying on: {len(done)} sessions already done")
+    todo = list(tasks(a.scale, a.seed, a.share))
+    with Pool(a.workers) as pool, partial.open("w") as f:
+        print(json.dumps({"run": mark}), file=f)
+        for seed, row in done.items():
+            print(json.dumps([seed, row]), file=f)
+        for i, (seed, row) in enumerate(pool.imap_unordered(numbered, [t for t in todo if t[2] not in done], 32)):
+            done[seed] = row
+            print(json.dumps([seed, row]), file=f, flush=i % 100 == 0)
     rows = defaultdict(list)
-    with Pool(a.workers) as pool:
-        for r in pool.imap_unordered(job, tasks(a.scale, a.seed), 32):
-            rows[r.pop("part")].append(r)
-    Path(a.out).parent.mkdir(exist_ok=True)
-    Path(a.out).write_text(json.dumps({"seconds": round(time.time() - t0), "parts": rows}))
-    print(f"{sum(map(len, rows.values()))} sessions in {time.time() - t0:.0f}s, wrote {a.out}")
+    for part, _, seed, _ in todo:       # in a fixed order, so the same run writes the same file
+        rows[part].append({k: v for k, v in done[seed].items() if k != "part"})
+    out.write_text(json.dumps({"sessions": len(todo), "seed": a.seed, "scale": a.scale, "share": a.share, "parts": rows}))
+    print(f"{len(todo)} sessions in {time.time() - t0:.0f}s, wrote {a.out}")
 
 
 if __name__ == "__main__":

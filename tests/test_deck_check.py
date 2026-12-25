@@ -110,16 +110,15 @@ def test_counter_survives_a_deck_whose_tens_read_as_sevens():
 
 
 def test_mistakes_made_by_the_camera_are_forgiven_but_never_all():
-    t, events, *_ = simulate("counter_1_8", 3, rounds=200, errors=ErrorModel(0.05, 0.05))
-    log = run(events).logs["P1"]
-    X, _ = features(log, t.rules.decks)
-    rows = [list(r) for r in log.rows]
-    for r in log.rows:
-        r[CHECK] = 0
-    blamed, _ = features(log, t.rules.decks)
-    log.rows = rows
-    k = F["basic_errors"]
-    assert X[-1, k] < 0.6 * blamed[-1, k] and X[-1, k] > 0
+    k, charged, blamed = F["basic_errors"], [], []
+    for seed in range(12):
+        t, events, *_ = simulate("counter_1_8", seed, rounds=200, errors=ErrorModel(0.05, 0.05))
+        log = run(events).logs["P1"]
+        charged.append(features(log, t.rules.decks)[0][-1, k])
+        for r in log.rows:
+            r[CHECK] = 0
+        blamed.append(features(log, t.rules.decks)[0][-1, k])
+    assert sum(charged) < 0.6 * sum(blamed) and min(charged) > 0
 
 
 def test_staff_are_told_about_a_poor_feed():

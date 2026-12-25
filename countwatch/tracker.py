@@ -7,13 +7,15 @@ which simulated player is which type.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from .count import RANKS, VALUES, CountEngine, rank_index
 from .events import validate
-from .rules import Rules
+from .rules import EDGE_RULES, Rules
+from .cost import cost
 from .strategy import INDEX_PLAYS, INSURANCE_INDEX, basic, hand_value
 
 # Row columns.
@@ -22,6 +24,7 @@ PLAYED, BET, TC, DEPTH, SHOE, OUTCOME, ROUND, SPOTS, CHECK = range(9)
 
 # CHECK says whether the cards of a round fit the rules of the game.
 UNKNOWN, FITS, DEALER_SLIP, HAND_SLIP = -1, 0, 1, 2
+SURE_PLAY = 0.8         # a play read with less confidence than this is not judged
 
 
 @dataclass
@@ -42,10 +45,15 @@ class PlayerLog:
     rows: list[list[float]] = field(default_factory=list)
     decisions: list[Decision] = field(default_factory=list)
     choices: list[tuple[int, bool]] = field(default_factory=list)   # (row, matches basic strategy)
+    slips: list[tuple[int, float]] = field(default_factory=list)    # (row, share of that round's bet lost) for each basic strategy mistake
     last_shoe: int = -1
     present: bool = False
     recording: str = ""      # tells one recording from another
+    unread: list[int] = field(default_factory=list)      # table rounds with a bet that could not be read. They have no row
+    missed: list[list[float]] = field(default_factory=list)     # [round, true count] of each of those rounds
+    unsure: list[int] = field(default_factory=list)      # table rounds with a bet whose amount is only a guess. Their rows hold that guess
     lost_count: bool = False # a shuffle was probably missed, or the number of decks is wrong
+    memo: dict = field(default_factory=dict, repr=False, compare=False)     # what scoring has worked out so far
 
 
 @dataclass
@@ -57,9 +65,40 @@ class _Hand:
     odd: bool = False        # played in a way that nobody plays, so probably misread
 
 
+def read_for_sure(log: PlayerLog, rows: np.ndarray) -> tuple[np.ndarray, list]:
+    """The rows without those whose bet is only a guess, and `PlayerLog.missed` with them, as if nobody had guessed."""
+    if not log.unsure or not len(rows):
+        return rows, log.missed
+    guessed = (rows[:, PLAYED] > 0) & np.isin(rows[:, ROUND], log.unsure)
+    return rows[~guessed], log.missed + rows[guessed][:, [ROUND, TC]].tolist()
+
+
+def bet_in_shoe(rows: np.ndarray) -> np.ndarray:
+    """For each row: did the player bet at all in that shoe? False for shoes sat out from start to end."""
+    return np.isin(rows[:, SHOE], rows[rows[:, PLAYED] > 0, SHOE])
+
+
 def poor_feed(slips: int, checked: int) -> bool:
     """Are so many cards wrong that a low score means nothing? At this line about one card in twenty is wrong."""
     return bool(slips >= 4 and slips > 0.12 * checked)
+
+
+def big_bets_unread(rows: np.ndarray, missed: list) -> tuple[np.ndarray, np.ndarray]:
+    """After each round this player bet in: do the bets that could not be read come mostly at good counts?
+
+    Tall stacks are the hardest to read. For a counter those are the bets that matter,
+    and what is left looks like someone who never raises. So at good counts at least 3
+    bets are missing, more than one in five, and twice as often as at other counts.
+    Bets missed by chance are missing everywhere. Returns the rounds and the answers.
+    """
+    read = rows[rows[:, PLAYED] > 0] if len(rows) else np.zeros((0, 9))
+    gone = np.asarray(missed, float).reshape(-1, 2)
+    rounds, good = np.r_[read[:, ROUND], gone[:, 0]], np.r_[read[:, TC], gone[:, 1]] >= 1.5
+    lost, order = np.arange(len(rounds)) >= len(read), np.argsort(rounds, kind="stable")
+    rounds, good, lost = rounds[order], good[order], lost[order]
+    lost_good, lost_rest = np.cumsum(good & lost), np.cumsum(~good & lost)
+    share = lost_good / np.cumsum(good).clip(1)
+    return rounds, (lost_good >= 3) & (share > 0.2) & (share > 2 * lost_rest / np.cumsum(~good).clip(1))
 
 
 class Tracker:
@@ -67,7 +106,7 @@ class Tracker:
 
     def __init__(self, rules: Rules | None = None, strict: bool = True):
         self.strict = strict
-        self._open(rules or Rules())
+        self._open(rules or Rules(assumed=True))
 
     def _open(self, rules: Rules):
         self.rules = rules
@@ -75,7 +114,7 @@ class Tracker:
         self.logs: dict[str, PlayerLog] = {}
         self.shoe = 0
         self.round = -1
-        self.shoe_rows: list[tuple[float, float, int, int]] = []   # (tc, depth, round, dealer) for this shoe
+        self.dealt: list[tuple[float, float, int, int, int]] = []  # (tc, depth, shoe, round, dealer) for every round
         self.unread: set[tuple[str, int]] = set()             # (player, round) with a bet nobody could read
         self.recording = ""
         self.first_cards = ""       # stands in for a recording id where there is none
@@ -85,6 +124,8 @@ class Tracker:
         self.warnings: list[dict] = []
         self.recounted: int | None = None                    # last round after which earlier counts were corrected
         self.warned_shoe = -1
+        self.whole = False                                   # known: no shuffle was missed since the last one
+        self.shoe_depth: dict[int, int] = {}                      # cards dealt per shoe
         self.faults: set[str] = set()
         self.dealer_slips = self.dealer_checked = 0
         self._clear_round()
@@ -93,13 +134,14 @@ class Tracker:
         self.pending: dict[str, dict[int, float]] = {}
         self.hands: dict[tuple[int, int], _Hand] = {}
         self.owner: dict[int, str] = {}
+        self.guessed: set[str] = set()                       # players with a bet this round that is only a guess
         self.dealer: list[int] = []
         self.dealer_cards = 0
         self.insured: set[tuple[str, int]] = set()
         self.insurance_seen: np.ndarray | None = None
         self.offer_open = True
-        self.decided: list[tuple[str, Decision]] = []
-        self.chosen: list[tuple[str, bool]] = []
+        self.decided: list[tuple[str, int, Decision]] = []
+        self.chosen: list[tuple[str, int, bool, float]] = []     # the last is the money lost on average
         self.acted: set[int] = set()
         self.dealing = False
 
@@ -116,9 +158,11 @@ class Tracker:
         for log in self.logs.values():
             for row in log.rows:
                 row[TC] = tc[int(row[ROUND])]
+            for m in log.missed:
+                m[1] = tc[m[0]]
             for d in log.decisions:
                 d.tc = float(d.seen @ tags)
-        self.shoe_rows = [(tc[r], depth, r, dealer) for _, depth, r, dealer in self.shoe_rows]
+        self.dealt = [(tc[r], depth, shoe, r, dealer) for _, depth, shoe, r, dealer in self.dealt]
         for h in self.history:
             h["tc_before"] = tc[h["round"]]
         for h, (tally, decks) in zip(self.history, self.after):
@@ -134,19 +178,21 @@ class Tracker:
 
     def _on_table_open(self, e):
         known = Rules.__dataclass_fields__
-        self._open(Rules(**{k: v for k, v in e["rules"].items() if k in known}))
+        rules = Rules(**{k: v for k, v in e["rules"].items() if k in known})
+        self._open(rules if set(EDGE_RULES) <= set(e["rules"]) else rules.with_(assumed=True))
         self.recording = e.get("recording") or ""
 
     def _on_shuffle(self, e):
         self._new_shoe(0)
+        self.whole = bool(e.get("only"))
 
     def _on_mid_shoe_start(self, e):
         self._new_shoe(int(e.get("cards_gone") or 0))
 
     def _new_shoe(self, gone):
         self.count.shuffle(gone)
+        self.whole = False
         self.shoe += 1
-        self.shoe_rows = []
         if self.dealing:            # bets already down for the next deal stay down
             self._clear_round()
 
@@ -176,6 +222,8 @@ class Tracker:
         self._log(e["player"]).present = True
         self.pending.setdefault(e["player"], {})[e["spot"]] = float(e["amount"])
         self.owner[e["spot"]] = e["player"]
+        if e.get("unsure"):
+            self.guessed.add(e["player"])
 
     def _on_deal_start(self, e):
         if self.dealing:
@@ -193,8 +241,11 @@ class Tracker:
 
     def _leave_out(self, e) -> None:
         for player in e.get("unread", ()):
-            self.unread.add((player, self.round))
-            self._log(player).present = True
+            log = self._log(player)
+            if (player, self.round) not in self.unread:
+                self.unread.add((player, self.round))
+                log.unread.append(self.round)
+            log.present = True
             self._warn(f"{player} bet chips that could not be read. Rounds like that are left out for {player}.", f"unread {player}")
 
     def _on_card(self, e):
@@ -239,8 +290,10 @@ class Tracker:
             pair = values[0] if two and values[0] == values[1] else 0
             hand.odd |= total > 21 or act in ("hit", "double") and not soft and total >= 18 or (
                 act == "stand" and total <= 11)
-            if total < 21:
-                self._judge(e["player"], total, soft, pair, up, two, key[0], act)
+            # Split aces get one card each, so there is no choice.
+            split_ace = two and values[0] == 11 != values[1] and sum(s == key[0] for s, _ in self.hands) > 1
+            if total < 21 and not split_ace and e.get("confidence", 1.0) >= SURE_PLAY:
+                self._judge(e["player"], total, soft, pair, up, two, key[0], act, hand.stake)
         self.acted.add(key[0])
         hand.due += act in ("hit", "double")
         if act == "double":
@@ -251,7 +304,7 @@ class Tracker:
             new = max(h for s, h in self.hands if s == e["spot"]) + 1
             self.hands[(e["spot"], new)] = _Hand([values.pop()], hand.stake)
 
-    def _judge(self, player, total, soft, pair, up, two, spot, act):
+    def _judge(self, player, total, soft, pair, up, two, spot, act, stake):
         r = self.rules
         n_hands = sum(s == spot for s, _ in self.hands)
         split_hand = n_hands > 1
@@ -265,10 +318,11 @@ class Tracker:
             index, high, low = entry
             if letter in (high, low) and (high != "D" or two):
                 usual = basic(total, False, 0, up, r, two, False, False) == high
-                self.decided.append((player, Decision(0, f"{total}v{'A' if up == 11 else up}", letter == high,
-                                                      self.count.true_count, index, usual, self._seen())))
+                self.decided.append((player, spot, Decision(0, f"{total}v{'A' if up == 11 else up}", letter == high,
+                                                            self.count.true_count, index, usual, self._seen())))
                 return
-        self.chosen.append((player, letter == best))
+        lost = 0.0 if letter == best else cost(letter, best, total, soft, pair, up, r) * stake
+        self.chosen.append((player, spot, letter == best, lost))
 
     # ------------------------------------------------------------------
     def _on_round_end(self, e):
@@ -283,27 +337,39 @@ class Tracker:
         tc, depth, rnd = self.before
         dealer = self._dealer_check()
         cut = min(self.rules.decks * self.rules.penetration * 52 + 30, self.rules.decks * 52)
+        self.shoe_depth[self.shoe] = self.count.cards_dealt
+        if self.whole:              # then only more cards than there are can be wrong
+            cut = self.rules.decks * 52
         if self.count.cards_dealt > cut:
             for player in self.pending:
                 self._log(player).lost_count = True
             if self.warned_shoe != self.shoe:
                 self.warned_shoe = self.shoe
-                self.warnings.append({"round": rnd, "until_shuffle": True, "text": f"{self.count.cards_dealt} cards since the last shuffle, past "
-                                      "the cut card. A shuffle was probably missed, or the number of decks is wrong. "
-                                      "Nothing is scored until the next shuffle."})
+                self.warnings.append({"round": rnd, "until_shuffle": True, "text": f"{self.count.cards_dealt} cards since the last shuffle, "
+                                      + ("more than there are in the shoe. The number of decks is wrong, or a shuffle was missed. " if self.whole else
+                                         f"but {self.rules.decks} decks dealt to {self.rules.penetration:.0%} give about {self.rules.decks * self.rules.penetration * 52:.0f}. "
+                                         "A shuffle was missed, or the shuffle point or number of decks is set wrong. ")
+                                      + "Nothing is scored until the next shuffle."})
             return self._finish_round(tc, rnd, net, scored=False)
         insurance_offered = bool(self.dealer) and self.dealer[0] == 11 and self.insurance_seen is not None
+        for player, log in self.logs.items():
+            if (player, rnd) in self.unread:
+                log.missed.append([rnd, tc])
         for player, spots in self.pending.items():
             log = self._log(player)
             log.recording = self.recording or self.first_cards
             if log.last_shoe != self.shoe:
                 # Entering this shoe: the rounds dealt before the first bet are
-                # rounds the player chose, or happened, not to play.
-                for p_tc, p_depth, p_rnd, p_dealer in self.shoe_rows:
-                    if (player, p_rnd) not in self.unread:
-                        log.rows.append([0, 0, p_tc, p_depth, self.shoe, 0, p_rnd, 0, p_dealer])
+                # rounds the player chose, or happened, not to play. So are the
+                # shoes dealt since the last one the player bet in.
+                since = log.last_shoe if log.last_shoe >= 0 else self.shoe - 1
+                for p_tc, p_depth, p_shoe, p_rnd, p_dealer in self.dealt:
+                    if p_shoe > since and (player, p_rnd) not in self.unread:
+                        log.rows.append([0, 0, p_tc, p_depth, p_shoe, 0, p_rnd, 0, p_dealer])
                 log.last_shoe = self.shoe
             n = len(log.rows)
+            if player in self.guessed:
+                log.unsure.append(rnd)
             stake = sum(spots.values())
             log.rows.append([1, stake, tc, depth, self.shoe, net.get(player, 0.0) / stake, rnd, len(spots),
                              HAND_SLIP if dealer == FITS and self._hands_odd(spots) else dealer])
@@ -312,19 +378,25 @@ class Tracker:
                     log.decisions.append(Decision(n, "insurance", (player, spot) in self.insured,
                                                   float(self.insurance_seen @ self.count.tags), INSURANCE_INDEX,
                                                   seen=self.insurance_seen))
-            for p, d in self.decided:
-                if p == player:
+            # A play that the cards contradict was misread, so it says nothing about how well this player plays.
+            sound = {s for s in spots if not self._hands_odd({s})}
+            for p, spot, d in self.decided:
+                if p == player and spot in sound:
                     d.row = n
                     log.decisions.append(d)
-            log.choices += [(n, ok) for p, ok in self.chosen if p == player]
+            for p, spot, ok, lost in self.chosen:
+                if p == player and spot in sound:
+                    log.choices.append((n, ok))
+                    if not ok:
+                        log.slips.append((n, lost / stake))
         for log in self.logs.values():
             if log.last_shoe == self.shoe and log.player not in self.pending and (log.player, rnd) not in self.unread:
                 log.rows.append([0, 0, tc, depth, self.shoe, 0, rnd, 0, dealer])
-        self.shoe_rows.append((tc, depth, rnd, dealer))
+        self.dealt.append((tc, depth, self.shoe, rnd, dealer))
         if self.count.recheck():
             self._recount()
         self._report_reading(dealer)
-        return self._finish_round(self.shoe_rows[-1][0], rnd, net)
+        return self._finish_round(self.dealt[-1][0], rnd, net)
 
     def _finish_round(self, tc, rnd, net, scored: bool = True) -> str:
         self.after.append((np.array(self.count.tally), self.count.decks_unread))
@@ -333,6 +405,22 @@ class Tracker:
                              "bets": {p: sum(s.values()) for p, s in self.pending.items()}, "net": net, "scored": scored})
         self._clear_round()
         return "round"
+
+    def left_out(self) -> str:
+        """What to tell the user about rounds that count for nobody's score, and about a shuffle point that doesn't fit. Empty if all is well."""
+        lost = sum(not h["scored"] for h in self.history)
+        rules, deepest = self.rules, max(self.shoe_depth.values(), default=0) / (52 * self.rules.decks)
+        depth = min(math.ceil(100 * deepest) / 100, .95)
+        if not lost:
+            if deepest * 52 * rules.decks <= rules.decks * rules.penetration * 52 + 30:
+                return ""
+            return (f"The deepest shoe was dealt to {deepest:.0%}, but the shuffle point is set to {rules.penetration:.0%}. "
+                    "Every round was scored all the same, as the times of play show that no shuffle was missed.")
+        text = f"{lost} of {len(self.history)} rounds {'is' if lost == 1 else 'are'} left out of every score: more cards were out than one shoe gives"
+        if deepest > 1:
+            return text + f", even if all {rules.decks} decks were dealt. Check the number of decks, and whether a shuffle was missed."
+        return text + (f" when it is dealt to {rules.penetration:.0%}. If the cards were not shuffled in between, the shuffle point is set wrong: "
+                       f"{deepest:.0%} of the {rules.decks} decks came out, so use {depth:.2f} (--dealt {depth:.2f}).")
 
     def _report_reading(self, dealer: int) -> None:
         """Tell staff when the cards are being read badly, and which rank to look at."""

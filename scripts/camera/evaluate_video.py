@@ -20,9 +20,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from countwatch.camera.capture import open_source  # noqa: E402
-from countwatch.camera.layout import PRESETS  # noqa: E402
+from countwatch.camera.footage import read_parts, spell  # noqa: E402
 from countwatch.camera.pipeline import CameraRun  # noqa: E402
 from countwatch.camera.reader import CARDS, MODEL, TableReader  # noqa: E402
+from countwatch.camera.run import fixed_view, get_layout  # noqa: E402
 from countwatch.count import HI_LO, expected_tag, rank_index  # noqa: E402
 from countwatch.events import read_jsonl, write_jsonl  # noqa: E402
 from countwatch.monitor import replay  # noqa: E402
@@ -100,17 +101,23 @@ def compare(truth, seen):
     return r
 
 
-def evaluate(video, layout="home_2p", model=MODEL, threads=2, card_model=CARDS):
+def evaluate(video, layout="home_2p", model=MODEL, threads=None, card_model=CARDS, corners=(), play=()):
     video = Path(video)
     truth = list(read_jsonl(video.with_suffix(".truth.jsonl")))
     rules = Rules(**truth[0]["rules"])
-    run = CameraRun(open_source(video), PRESETS[layout](), rules, TableReader(model, threads, card_model=card_model))
+    layout, reader = get_layout(layout), TableReader(model, threads, card_model=card_model)
     events, n, start = [], 0, time.perf_counter()
     worst = 0.0
-    for step in run.steps():
-        events += [{"t": 0.0, **e} for e in step.events]
-        worst = max(worst, step.status.get("ms", 0))
-        n += 1
+    if corners or play:             # no markers, so no one can see a shuffle: the stretches of play are given
+        parts = [spell(p) for p in play] or [(0.0, float("inf"))]
+        events, _, _ = read_parts(video, layout, rules, [fixed_view(c, layout) for c in corners] or [None], parts=parts, cut=False, reader=reader)
+        events = [{"t": 0.0, **e} for e in events if not play or any(a <= e.get("t", a) <= b for a, b in parts)]
+        truth = [e for e in truth if not play or e["type"] == "shuffle" or any(a <= e.get("t", a) <= b for a, b in parts)]
+    else:
+        for step in CameraRun(open_source(video), layout, rules, reader).steps():
+            events += [{"t": 0.0, **e} for e in step.events]
+            worst = max(worst, step.status.get("ms", 0))
+            n += 1
     took = time.perf_counter() - start
     write_jsonl(events, video.with_suffix(".seen.jsonl"))
     r = compare(shoes(truth), shoes(events))
@@ -119,7 +126,7 @@ def evaluate(video, layout="home_2p", model=MODEL, threads=2, card_model=CARDS):
     r["scores"] = {p: dict(true=round(v["score"], 1), read=round(b.get(f"P{pay.get(p)}", {}).get("score", -1), 1), hands=v["hands"],
                            alert_true=v["alert"], alert_read=b.get(f"P{pay.get(p)}", {}).get("alert"),
                            alert_hand=(v["alert_hand"], b.get(f"P{pay.get(p)}", {}).get("alert_hand"))) for p, v in a.items()}
-    return {"video": video.name, "frames": n, "fps": round(n / took, 1), "worst_ms": round(worst), **r}
+    return {"video": video.name, "frames": n, "fps": round(n / took, 1) if n else None, "worst_ms": round(worst), **r}
 
 
 def line(r):
@@ -127,23 +134,25 @@ def line(r):
     return (f"{r['video']}: {r['cards']} cards, missed {r['missed']}, misread {r['misread']} ({r['tag_wrong']} change the count), extra {r['extra']}; "
             f"count error at shoe end {r['drift']}, worst {max(r['worst'], default=0)}; bets {pc(r['bets_right'], r['bets'])}, "
             f"decisions {pc(r['acts_right'], r['acts'])} (+{r['acts_extra']}); rounds {r['rounds_seen']}/{r['rounds']}, "
-            f"shoes {r['shoes_seen']}/{r['shoes']}; {r['fps']} frames/s; "
+            f"shoes {r['shoes_seen']}/{r['shoes']}; " + (f"{r['fps']} frames/s; " if r['fps'] else "")
             + ", ".join(f"{p} {s['true']}->{s['read']}" for p, s in r["scores"].items()))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("videos", nargs="+")
-    ap.add_argument("--layout", default="home_2p", choices=list(PRESETS))
+    ap.add_argument("--layout", default="home_2p", help="a preset or a layout .json file")
+    ap.add_argument("--corners", nargs="*", default=[], help="for a film without markers, as in `countwatch footage`")
+    ap.add_argument("--play", nargs="*", default=[], metavar="START-END", help="the stretches of play in seconds, one for each shoe")
     ap.add_argument("--model", default=str(MODEL))
     ap.add_argument("--card-model", default=str(CARDS), help="the separate card model, or 'none'")
-    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--threads", type=int, help="processor threads for the models (default: up to 4)")
     ap.add_argument("--json")
     ap.add_argument("--errors", action="store_true", help="list every mistake")
     a = ap.parse_args()
     out = []
     for v in a.videos:
-        r = evaluate(v, a.layout, a.model, a.threads, None if a.card_model == "none" else a.card_model)
+        r = evaluate(v, a.layout, a.model, a.threads, None if a.card_model == "none" else a.card_model, a.corners, a.play)
         out.append(r)
         print(line(r), flush=True)
         if a.errors:

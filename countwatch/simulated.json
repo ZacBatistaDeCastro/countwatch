@@ -1,26 +1,94 @@
 {
  "source": "results/tables.md",
- "sessions": 148800,
+ "sessions": 73200,
  "length": "60 to 400 rounds, perfect card reading",
- "caught": 90.0, "caught_range": "89-91",
- "false_alarms": 1.09, "false_range": "1.00-1.18", "ordinary_sessions": 48000,
- "strong_caught": 79.7, "strong_false": 0.09,
+ "caught": 94.1,
+ "caught_range": "93-95",
+ "false_alarms": 0.34,
+ "false_range": "0.29-0.40",
+ "ordinary_sessions": 48000,
+ "strong_caught": 91.2,
+ "strong_false": 0.06,
  "types": [
-  ["Counter, 1-12 spread", 97.9, "97-99", 36],
-  ["Counter, 1-8 spread", 97.0, "96-98", 37],
-  ["Counter, 1-4 spread", 95.8, "95-97", 38],
-  ["Counter, other systems (KO, Zen...)", 91.2, "89-93", 47],
-  ["Counter with cover bets", 88.8, "87-90", 50],
-  ["Back-counter (plays good counts only)", 69.5, "67-72", 21],
-  ["Stress: every disguise at once, no index plays", 57.7, "55-61", null],
-  ["Team big player (secondary)", 45.6, "43-48", null]
+  [
+   "Counter, 1-12 spread",
+   99.0,
+   "97-100",
+   26
+  ],
+  [
+   "Counter, 1-8 spread",
+   98.0,
+   "96-99",
+   29
+  ],
+  [
+   "Counter, 1-4 spread",
+   97.3,
+   "95-99",
+   30
+  ],
+  [
+   "Counter, other systems (KO, Zen...)",
+   93.3,
+   "90-96",
+   40
+  ],
+  [
+   "Counter with cover bets",
+   92.3,
+   "89-95",
+   41
+  ],
+  [
+   "Back-counter (plays good counts only)",
+   84.3,
+   "80-88",
+   12
+  ],
+  [
+   "Stress: every disguise at once, no index plays",
+   76.4,
+   "71-81",
+   null
+  ],
+  [
+   "Team big player (secondary)",
+   74.7,
+   "69-79",
+   null
+  ]
  ],
  "ordinary": [
-  ["card memory", 16.3, "14-19"],
-  ["hunch", 1.13, "0.87-1.48"],
-  ["loss chaser", 1.05, "0.76-1.44"],
-  ["win presser", 0.99, "0.76-1.29"],
-  ["martingale", 0.61, "0.34-1.09"],
-  ["flat", 0.61, "0.48-0.76"]
+  [
+   "card memory",
+   4.5,
+   "3-6"
+  ],
+  [
+   "hunch",
+   0.48,
+   "0.32-0.73"
+  ],
+  [
+   "martingale",
+   0.22,
+   "0.09-0.57"
+  ],
+  [
+   "win presser",
+   0.2,
+   "0.11-0.36"
+  ],
+  [
+   "loss chaser",
+   0.14,
+   "0.06-0.33"
+  ],
+  [
+   "flat",
+   0.06,
+   "0.03-0.12"
+  ]
  ]
 }

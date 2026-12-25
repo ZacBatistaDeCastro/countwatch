@@ -5,11 +5,12 @@ import numpy as np
 import pytest
 
 from countwatch.count import HI_LO, RANK_INDEX
-from countwatch.features import features
+from countwatch.detector import badly_read
+from countwatch.features import NAMES, features
 from countwatch.generate import simulate
 from countwatch.players import ALL_KINDS
 from countwatch.rules import PRESETS, Rules
-from countwatch.tracker import BET, DEPTH, OUTCOME, PLAYED, ROUND, SHOE, SPOTS, TC, Tracker, run
+from countwatch.tracker import BET, CHECK, DEPTH, OUTCOME, PLAYED, ROUND, SHOE, SPOTS, TC, Tracker, bet_in_shoe, run
 
 RULES = Rules()
 
@@ -110,11 +111,65 @@ def test_back_counting_rows():
     ev = ([{"type": "shuffle"}] + rnd(0, [B]) + rnd(1, [B]) + rnd(2, [B, W]) + rnd(3, [B])
           + [{"type": "shuffle"}] + rnd(4, [B]) + [{"type": "shuffle"}] + rnd(5, [W]))
     logs = run(ev, RULES).logs
-    # W: two rounds watched, one played, one sat out; the shoe he never bet in leaves no rows.
+    # W: two rounds watched, one played, one sat out; the shoe he never bet in counts as sat out once he is back.
     assert [(r[PLAYED], r[ROUND], r[SHOE]) for r in logs["W"].rows] == [
-        (0, 0, 1), (0, 1, 1), (1, 2, 1), (0, 3, 1), (1, 5, 3)]
+        (0, 0, 1), (0, 1, 1), (1, 2, 1), (0, 3, 1), (0, 4, 2), (1, 5, 3)]
+    assert bet_in_shoe(np.array(logs["W"].rows, float)).tolist() == [True] * 4 + [False, True]
     assert [r[ROUND] for r in logs["B"].rows] == [0, 1, 2, 3, 4]
-    assert [r[DEPTH] for r in logs["W"].rows] == [0, 4, 8, 14, 0]
+    assert [r[DEPTH] for r in logs["W"].rows] == [0, 4, 8, 14, 0, 0]
+
+
+def comes_and_goes(shoes_out=(2, 3), shoes=6, rounds=10):
+    """P bets in every shoe but `shoes_out`; Q always plays, so the game goes on."""
+    rng, events, n = np.random.default_rng(5), [{"type": "table_open", "rules": RULES.to_dict()}], 0
+    for shoe in range(shoes):
+        events.append({"type": "shuffle"})
+        shoe_cards = iter(rng.permutation(list("A23456789TJQK") * 4 * RULES.decks))
+        for i in range(rounds):
+            names = ["Q"] + ["P"] * (shoe not in shoes_out and i > 1)
+            events += [{"type": "bet", "player": p, "spot": "QP".index(p) + 1, "amount": 10 + 5 * int(rng.integers(3))} for p in names]
+            events.append({"type": "deal_start", "round": n})
+            events += [c for p in names for c in cards([next(shoe_cards), next(shoe_cards)], "QP".index(p) + 1)]
+            events += cards([next(shoe_cards), next(shoe_cards)], "dealer") + [{"type": "round_end"}]
+            n += 1
+    return events
+
+
+def test_a_shoe_sat_out_is_recorded_only_once_the_player_is_back():
+    """The rows up to any hand are the same whether or not the recording goes on."""
+    events = comes_and_goes()
+    whole = run(events).logs["P"]
+    assert [r[ROUND] for r in whole.rows] == list(range(60))
+    X, idx = features(whole, RULES.decks)
+    ends = [i for i, e in enumerate(events) if e["type"] == "round_end"]
+    assert len(run(events[:ends[35] + 1]).logs["P"].rows) == 20       # away since shoe 2, perhaps for good
+    part = run(events[:ends[45] + 1]).logs["P"]
+    assert part.rows == whole.rows[:46]
+    np.testing.assert_allclose(features(part, RULES.decks)[0], X[:(idx <= 45).sum()], atol=1e-6)
+
+
+def test_being_away_does_not_count_as_being_watched():
+    """Else anyone who came back after an hour away would sit closer to the alert line for it."""
+    a, b = (run(comes_and_goes(out)).logs["P"] for out in ((), (2, 3)))
+    watched = [np.exp(features(log, RULES.decks)[0][-1, NAMES.index("log_watched")]) for log in (a, b)]
+    assert watched == pytest.approx([60, 40])
+
+
+def test_good_reading_while_away_does_not_excuse_bad_reading_before():
+    rows = np.array(run(comes_and_goes()).logs["P"].rows, float)
+    here = bet_in_shoe(rows)
+    rows[:, CHECK] = 0
+    rows[np.flatnonzero(here)[:6], CHECK] = 1        # 6 slips in 40 rounds played is poor, 6 in 60 would not be
+    assert badly_read(rows)
+
+
+def test_unread_bets_are_not_shoes_sat_out():
+    events = comes_and_goes()
+    for e in events:
+        if e["type"] == "deal_start" and e["round"] == 25:
+            e["unread"] = ["P"]
+    rounds = [r[ROUND] for r in run(events).logs["P"].rows]
+    assert rounds == [r for r in range(60) if r != 25]
 
 
 def test_two_spots_are_one_row():
@@ -185,6 +240,28 @@ def test_strategy_mistakes_are_counted():
 
 
 # -- bugs --------------------------------------------------------------------
+def judged(*events, player_cards="T6", dealer="6T5"):
+    log = run(hand(player_cards, dealer, after=events), strict=True).logs["A"]
+    return [ok for _, ok in log.choices] + [d.name for d in log.decisions if d.name != "insurance"]
+
+
+def test_plays_that_the_cards_contradict_are_not_judged():
+    assert judged(act("hit"), *cards("4", 1), act("stand")) == [False, True]
+    assert judged(act("split"), player_cards="TT") == []                                # no half got a card
+    assert judged(act("hit"), *cards("2", 1), act("stand"), player_cards="54") == []    # nobody stands on 11: that was a double
+    assert judged(act("hit")) == []                                                     # a hit that brought no card
+
+
+def test_an_unsure_play_is_not_judged_but_still_moves_the_hand_on():
+    unsure = {**act("hit"), "confidence": .5}
+    assert judged(unsure, *cards("4", 1), act("stand")) == [True]
+    assert judged({**unsure, "confidence": .9}, *cards("4", 1), act("stand")) == [False, True]
+
+
+def test_standing_after_split_aces_is_no_choice():
+    assert judged(act("split"), *cards("5", 1), *[{**c, "hand": 1} for c in cards("6", 1)], act("stand"), act("stand", 1), player_cards="AA") == [True]
+
+
 def test_insurance_count_is_the_one_at_the_time_of_the_offer():
     # Offer: T 5 A on the felt, running count -1. Three small hit cards follow.
     ev = hand("T5", "A7", after=(act("hit"), *cards("2", 1), act("hit"), *cards("2", 1), act("stand")))
@@ -225,3 +302,22 @@ def test_no_resplit_aces_is_not_a_mistake():
 
 def test_lone_player_sessions_are_played():
     assert all(simulate("flat", s, companions=0)[2].rounds_played for s in range(5))
+
+
+def test_unread_bets_come_mostly_at_good_counts_or_not():
+    from countwatch.tracker import big_bets_unread
+    rows = np.array([[1, 25, 2.0 if i % 4 == 0 else 0.0, 0, 0, 0, i, 1, 0] for i in range(40) if i % 8], float)   # half the good rounds read
+    missed = [[i, 2.0] for i in range(0, 40, 8)]
+    rounds, hidden = big_bets_unread(rows, missed)
+    assert rounds.tolist() == list(range(40)) and hidden.tolist() == [i >= 16 for i in range(40)]      # from the third on
+    spread = [[100 + i, 0.0] for i in range(30)]            # then as many go missing at other counts
+    assert not big_bets_unread(rows, missed + spread)[1][-1]
+    assert big_bets_unread(np.zeros((0,)), [])[1].tolist() == [] and big_bets_unread(np.zeros((0,)), missed)[1][-1]
+
+
+def test_a_corrected_count_reaches_the_rounds_with_unread_bets():
+    t = Tracker()
+    t.seen, t.dealt = [np.eye(len(t.count.tags))[0]] * 2, []
+    t._log("P1").missed.append([1, 99.0])
+    t._recount()
+    assert t.logs["P1"].missed == [[1, float(t.count.tags[0])]]

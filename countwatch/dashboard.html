@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; media-src 'self' blob:">
 <link rel="icon" href="data:,">
 <title>Countwatch</title>
 <style>
@@ -68,12 +68,17 @@ a { color: var(--tc); }
 #felt .amount { font-size: 13.5px; font-weight: 600; text-anchor: middle; }
 #felt .net { font-size: 13.5px; font-weight: 650; text-anchor: middle; }
 
+#film-box { padding: 0; overflow: hidden; border-color: var(--axis); }
+#film-view { position: relative; background: #000; line-height: 0; }
+#film { width: 100%; height: auto; }
+#boxes { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+#film-key { padding: 8px 12px; gap: 4px 16px; }
+#film-key i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
 #alarm { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 10px 14px; border-radius: 6px; background: var(--alert); color: #fff; }
 @media (min-width: 900px) { .stage { position: relative; } #alarm { position: absolute; inset: auto 0 0; } }
 #alarm strong { font-size: 16px; }
 #alarm span { flex: 1 1 300px; }
 #alarm button { background: #fff; color: #7d1c12; border-color: #fff; font-weight: 600; }
-#story { min-height: 32px; font-size: 16px; } #story span { flex: 1 1 300px; } #story button { font-size: 14px; }
 #warning { padding: 9px 12px; border-radius: 6px; background: #4a3a14; border: 1px solid var(--watch); }
 
 .count { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
@@ -96,6 +101,7 @@ tr:last-child > td { border-bottom: 0; }
 .name { border: 0; background: none; padding: 0; min-height: 0; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .state { display: inline-block; min-width: 66px; padding: 1px 6px; border: 1px solid var(--axis); border-radius: 3px; font-size: 12.5px; text-align: center; }
 .state.alert { background: var(--alert); border-color: var(--alert); font-weight: 700; }
+.state.note { border-color: var(--ink-2); font-weight: 600; }
 .state.watch { background: var(--watch); border-color: var(--watch); color: #231a04; font-weight: 600; }
 
 .parts { display: grid; grid-template-columns: auto 1fr 4.5ch; gap: 6px 10px; align-items: center; margin: 10px 0 0; }
@@ -146,6 +152,7 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
   <h1 id="title">Countwatch</h1>
   <span class="kind small" id="kind" hidden></span>
   <span class="quiet small" id="rules"></span>
+  <nav class="row small" id="links" aria-label="Other pages" hidden></nav>
   <div class="row" role="tablist" aria-label="View">
     <button role="tab" id="tab-screen" aria-controls="screen" aria-selected="true">Table</button>
     <button role="tab" id="tab-results" aria-controls="results" aria-selected="false">Results</button>
@@ -155,9 +162,12 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
 <div id="screen" role="tabpanel" aria-labelledby="tab-screen">
   <div class="left">
     <p id="warning" role="status" hidden></p>
-    <div class="row" id="story" hidden></div>
     <div class="stage">
       <section class="panel" id="felt-box" aria-label="Table"><svg id="felt" viewBox="0 0 1000 440" role="group"></svg></section>
+      <section class="panel" id="film-box" aria-label="Film" hidden>
+        <div id="film-view"><video id="film" muted playsinline preload="auto"></video><canvas id="boxes" aria-hidden="true"></canvas></div>
+        <div class="row quiet small" id="film-key"></div>
+      </section>
       <div id="alarm" role="alert" hidden></div>
     </div>
 
@@ -291,14 +301,25 @@ function asOf(p, i) {
   let k = p.at.length - 1;
   while (k >= 0 && p.at[k] > i) k--;
   const crossed = p.alert_hand != null && p.alert_hand - 1 <= k ? p.alert_hand - 1 : null;
+  // Once over the alert line: is this a full alert, a note, or one to keep watching?
+  const level = crossed != null ? p.levels[k - crossed] : null, name = crossed != null ? p.flags[k - crossed] : "";
+  const full = p.full_hand != null && p.full_hand - 1 <= k ? p.full_hand - 1 : null;
   const score = k >= 0 ? p.scores[k] : null;
-  const blind = i >= 0 && data.rounds.slice(0, i + 1).some(r => !r.scored && own(r.bets, p.player) != null);
-  const state = crossed != null ? "alert" : p.alert_from == null || k < p.alert_from ? blind ? "can't judge" : "early"
-    : score >= data.watch_line || p.second_hand != null && p.second_hand - 1 <= k ? "watch" : blind || p.poor.includes(k) ? "can't judge" : p.enough_from != null && k >= p.enough_from ? "no sign" : "early";
-  return { k, score, state, hands: k + 1, crossed, reasons: k >= 0 ? why(p, k) : [] };
+  const unread = i < 0 ? 0 : p.unread.filter(r => r <= data.rounds[i].round).length;
+  const guessed = i < 0 ? 0 : p.unsure.filter(r => r <= data.rounds[i].round).length, doubt = unread + guessed;
+  const blind = doubt >= 5 && doubt > k + 1 - guessed       // as mostly_unread in detector.py
+    || p.poor.includes(k)
+    || i >= 0 && !!p.hidden.filter(h => h[0] <= data.rounds[i].round).at(-1)?.[1]       // the big bets are the unread ones
+    || i >= 0 && data.rounds.slice(0, i + 1).some(r => !r.scored && own(r.bets, p.player) != null);
+  const state = level ? level : p.alert_from == null || k < p.alert_from ? blind ? "can't judge" : "early"
+    : score >= data.watch_line || p.second_hand != null && p.second_hand - 1 <= k ? "watch" : blind ? "can't judge" : p.enough_from != null && k >= p.enough_from ? "no sign" : "early";
+  // A low score means nothing on a feed that can't be judged, so no number is shown for it.
+  const points = score == null || state === "can't judge" ? "\u2013" : score.toFixed(0);
+  return { k, score, points, state, hands: k + 1, unread, crossed, full, name, reasons: k >= 0 ? why(p, k) : [] };
 }
 const why = (p, k) => p.reason_log[k].map(i => data.reason_text[i]);
 const stateTag = s => el("span", { className: "state " + s }, s === "alert" ? "ALERT" : s === "early" ? "too early" : s);
+const fullBy = i => data.players.filter(p => asOf(p, i).full != null);
 const live = () => data.mode === "manual" && following;
 const number = i => data.rounds[i].round + 1;
 /* The last round whose scores are known. Nothing on the screen uses a later one. */
@@ -331,7 +352,7 @@ function onTable() {
   for (const round of data.deals || []) for (const s of round) if (s[0] === "bet" && s[1] != null && !sitters.has(s[1])) sitters.set(s[1], s[2]);
   let decks = all.find(s => s[0] === "card")?.[6] ?? data.rules.decks;
   for (const [kind, a, b, c, d, e, f] of shown) {
-    if (kind === "bet") { if (a != null) spots.set(a, { insured: false, hands: [], ...spots.get(a), spot: a, player: b, bet: c, unread: c == null }); }
+    if (kind === "bet") { if (a != null) spots.set(a, { insured: false, hands: [], ...spots.get(a), spot: a, player: b, bet: c, unread: c == null, unsure: !!d }); }
     else if (kind === "card") {
       count = d; tc = e; decks = f;
       if (a === "dealer") dealer.push(c);
@@ -356,7 +377,7 @@ function draw() {
   $("title").textContent = data.demo ? "Countwatch" : "Countwatch: " + (manual ? "manual entry" : `replay of ${data.source}`);
   document.title = $("title").textContent;
   $("kind").hidden = !data.demo;
-  $("kind").textContent = "Simulated game: every player and card is made up";
+  $("kind").textContent = data.film ? data.film.about : "Simulated game: every player and card is made up";
   const t = data.rules;
   $("rules").textContent = [
     data.table && !manual ? `Table ${data.table}` : null, `${t.decks} deck${t.decks > 1 ? "s" : ""}`,
@@ -376,14 +397,14 @@ function draw() {
   const warned = r && (data.warnings || []).filter(w => !w.until_shuffle && w.round <= r.round && r.round - w.round < 15).pop();
   const notes = [];
   const shuffled = live() && r && data.live.shoe !== r.shoe;
-  if (r && !r.scored && !shuffled) notes.push("A shuffle was probably missed. Nothing is scored until the next one.");
+  if (r && !r.scored && !shuffled) notes.push("This round is not scored, as more cards are out than one shoe gives. Either a shuffle was missed, or the shuffle point or number of decks is set wrong.");
   else if (warned) notes.push(`Round ${warned.round + 1}: ${warned.text}`);
+  if (data.left_out && !live() && data.rounds.some(q => !q.scored)) notes.push(data.left_out);
   if (r && data.recounted != null && r.round < data.recounted) notes.push(`After round ${data.recounted + 1} a misread card rank was corrected. This earlier round shows the corrected count and scores, not what was on the screen then.`);
   $("warning").hidden = !notes.length;
   $("warning").textContent = notes.join(" ");
 
-  if (data.demo) drawStory(i);
-  drawFelt(now, i);
+  if (data.film) drawBoxes(true); else drawFelt(now, i);
   drawControls(manual);
   if (manual) drawEntry();
   drawPlayers(now, i);
@@ -391,27 +412,10 @@ function draw() {
   drawAlerts(i);
   drawChart();
   if ($("figures").open) drawFigures();
-  $("foot").textContent = `Alert line ${data.alert_line}, watch from ${data.watch_line}. "Too early" means too few hands or shoes to judge. "Can't judge" means the feed has faults, so a low score means nothing. `
+  $("foot").hidden = data.demo;
+  $("foot").textContent = `Alert line ${data.alert_line}, watch from ${data.watch_line}. "Too early" means too few hands or shoes to judge. "Can't judge" means the feed has faults, or most bets or the big ones could not be read, so a low score means nothing. "2 of 24" hands means 2 could be judged. `
+    + `An alert asks for action only if the counting beats the house over a long run. If it doesn't, it is a "note". Until that is clear, "watch". `
     + `"No sign" does not clear anyone. A score is a reason for a person to look, not proof, and counting is legal.`;
-}
-
-/* The demo asks a question before it gives the answer. */
-function drawStory(i) {
-  const caught = data.players.find(p => asOf(p, i).crossed != null), said = $("truth").checked;
-  const top = p => Math.max(...data.rounds.slice(0, i + 1).map(r => own(r.bets, p.player) || 0));
-  const text = el("span", {}), more = [];
-  if (!caught) text.textContent = `One of these ${["", "", "two", "three", "four", "five", "six", "seven"][data.players.length]} is counting cards. Can you spot them before the software does?`;
-  else {
-    const bold = data.players.filter(p => p !== caught).reduce((a, b) => top(a) >= top(b) ? a : b), s = asOf(bold, i);
-    text.textContent = `${bold.player} bets up to ${money(top(bold))} and scores ${s.score.toFixed(0)}. ${caught.player} has never bet more than ${money(top(caught))} and is flagged. What matters is when the big bets come.`;
-    for (const p of [bold, caught]) more.push(el("button", { type: "button", onclick: () => { selected = p.player; draw(); } }, `See ${p.player}'s bets`));
-    more.push(el("button", { type: "button", onclick: () => { $("truth").checked = !said; draw(); } }, said ? "Hide the answers" : "Show the answers"));
-  }
-  $("story").hidden = false;
-  const key = text.textContent + said;
-  if ($("story").dataset.key === key) return;       // keeps the focus on a button that was just used
-  $("story").dataset.key = key;
-  $("story").replaceChildren(text, ...more);
 }
 
 const CHIPS = [[1000, "#d9a520"], [500, "#6d4a94"], [100, "#26282b"], [25, "#2f8257"], [5, "#b03a35"], [1, "#d8d2c4"]];
@@ -469,7 +473,7 @@ function drawFelt(now, i) {
     const p = data.players.find(q => q.player === s.player), state = p ? asOf(p, i) : null;
     const g = add("g", { class: `seat ${state?.state === "alert" ? "alert" : state?.state === "watch" ? "watch" : ""}${s.player === selected ? " selected" : ""}`,
       tabindex: 0, role: "button", "data-seat": s.player,
-      "aria-label": `${s.player}, spot ${s.spot}, bet ${s.unread ? "unread" : s.bet ?? "none"}, score ${state?.score == null ? "not yet" : state.score.toFixed(0)}` });
+      "aria-label": `${s.player}, spot ${s.spot}, bet ${s.unread ? "unread" : s.bet ?? "none"}${s.unsure ? ", unsure" : ""}, score ${!state || state.points === "\u2013" ? "not known" : state.points}` });
     const hands = s.hands.filter(h => h && h.cards.length), each = room / Math.max(hands.length, 1);
     hands.forEach((h, k) => {
       const middle = x + (k - (hands.length - 1) / 2) * each;
@@ -482,14 +486,14 @@ function drawFelt(now, i) {
     g.append(mark("ellipse", { cx: x, cy: y + 102, rx: 21, ry: 17, fill: "none", stroke: "var(--felt-line)", "stroke-width": 1.5 }));
     const stack = s.bet == null ? [] : chipStack(s.bet).reverse();
     stack.forEach((c, k) => g.append(mark("ellipse", { cx: x, cy: y + 106 - 3.4 * k, rx: 14, ry: 9, fill: c, stroke: "#f3ede0", "stroke-width": 1.3, "stroke-dasharray": "5 3.5" })));
-    if (s.bet != null || s.unread) g.append(mark("text", { x: x - 28, y: y + 107, class: "amount", style: "text-anchor:end" }, s.unread ? "unread" : money(s.bet)));
+    if (s.bet != null || s.unread) g.append(mark("text", { x: x - 28, y: y + 107, class: "amount", style: "text-anchor:end" }, s.unread ? "unread" : money(s.bet) + (s.unsure ? "?" : "")));
     const net = step == null && !live() && r ? own(r.net, s.player) : null;
     if (net) g.append(mark("text", { x: x + 28, y: y + 107, class: "net", style: "text-anchor:start" }, (net > 0 ? "+" : "\u2212") + money(Math.abs(net))));
     else if (s.insured) g.append(mark("text", { x: x + 26, y: y + 107, class: "on-felt" }, "insured"));
     const w = Math.min(room - 6, 124), py = y + 126, score = state?.score ?? 0;
     g.append(mark("rect", { x: x - w / 2, y: py, width: w, height: 42, rx: 5, class: "plate" }),
       mark("text", { x: x - w / 2 + 9, y: py + 21, class: "who" }, live() ? `${s.spot} ${s.player}`.slice(0, 12) : s.player.slice(0, 10)),
-      mark("text", { x: x + w / 2 - 9, y: py + 22, class: "points" }, state?.score == null ? "\u2013" : state.score.toFixed(0)));
+      mark("text", { x: x + w / 2 - 9, y: py + 22, class: "points" }, state?.points ?? "\u2013"));
     const bar = w - 18, bx = x - bar / 2;
     g.append(mark("rect", { x: bx, y: py + 29, width: bar, height: 5, rx: 1, fill: state?.state === "alert" ? "#8f2116" : "var(--line)" }),
       mark("rect", { x: bx, y: py + 29, width: bar * score / 100, height: 5, rx: 1, fill: state?.state === "alert" ? "#fff" : score >= data.watch_line ? "var(--watch)" : "var(--ink-2)" }),
@@ -501,11 +505,86 @@ function drawFelt(now, i) {
   }
 }
 
+/* A film with the reader's boxes on it. The film's clock decides which round and which card is on the screen. */
+const video = $("film"), KIND = [["Low card, +1", "#4aa8f0"], ["Neutral card, 0", "#c9c2b4"], ["High card, \u22121", "#ff6a55"], ["Chip, with its value", "#ffc53d"]];
+const SPEEDS = [[1, "Real time"], [2, "2 times"], [4, "4 times"], [8, "8 times"]];
+/* The last index whose time is not after `t`. */
+function upTo(list, t, at = v => v) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (at(list[mid]) <= t) lo = mid + 1; else hi = mid; }
+  return lo - 1;
+}
+function followFilm() {
+  const { steps, ends } = data.film, t = video.currentTime;
+  const i = upTo(steps, t, s => s[0] ?? Infinity), before = alertsBy(known());
+  const next = i < 0 ? [0, 0] : t >= ends[i] ? [i, null] : [i, upTo(steps[i], t) + 1];
+  if (next[0] === pos && next[1] === step) return drawBoxes();
+  [pos, step] = data.rounds.length ? next : [-1, null];
+  if (alertsBy(known()) > before && !video.paused) {
+    video.pause();
+    selected = newestFull(known()).player;
+  }
+  draw();
+}
+let painted = "";
+function drawBoxes(again) {
+  const { size: [w, h], frames, seats } = data.film, canvas = $("boxes"), k = upTo(frames, video.currentTime + .02, f => f[0]);
+  const wide = Math.round(canvas.clientWidth * (window.devicePixelRatio || 1)), key = `${k} ${wide}`;
+  if (!again && key === painted || !wide) return;
+  painted = key;
+  canvas.width = wide; canvas.height = Math.round(wide * h / w);
+  const g = canvas.getContext("2d"), z = wide / w, dpr = window.devicePixelRatio || 1;
+  const size = Math.max(10.5 * dpr, .0155 * wide), line = Math.max(1.5 * dpr, .0023 * wide);
+  g.textBaseline = "middle"; g.lineWidth = line; g.lineJoin = "round";
+  const found = (k < 0 ? [] : frames[k][1]).map(([kind, name, sure, x, y, bw, bh]) => ({ kind, x: x * z, y: y * z, w: bw * z, h: bh * z, text: `${name} ${(sure / 100).toFixed(2)}` }));
+  for (const b of found) { g.strokeStyle = KIND[b.kind][1]; g.strokeRect(b.x, b.y, b.w, b.h); }
+  for (const b of found) {                      // names go on last, so that no box crosses one
+    const chip = b.kind === 3, small = chip ? size * .82 : size;
+    g.font = `600 ${small}px "Segoe UI", system-ui, sans-serif`;
+    const tw = g.measureText(b.text).width + small * .5, th = small * 1.3, y = Math.max(b.y - th, 0), x = Math.min(b.x - line / 2, wide - tw);
+    g.fillStyle = KIND[b.kind][1]; g.fillRect(x, y, tw, th);
+    g.fillStyle = "#14110d"; g.fillText(b.text, x + small * .25, y + th / 2 + 1);
+  }
+  const i = known(), now = onTable();
+  g.font = `650 ${size * 1.1}px "Segoe UI", system-ui, sans-serif`;
+  for (const [seat, [sx, sy]] of Object.entries(seats)) {
+    const spot = now.spots.find(s => `P${s.spot}` === seat), p = data.players.find(q => q.player === (spot?.player ?? seat));
+    if (!p) continue;
+    const s = asOf(p, i), bet = spot && step != null ? spot.unread ? "bet unread" : `bet ${money(spot.bet)}${spot.unsure ? "?" : ""}` : "";
+    const text = [p.player, bet, s.points === "\u2013" ? "" : `score ${s.points}`].filter(Boolean).join("  ");
+    const tw = g.measureText(text).width + size * 1.2, th = size * 1.9, x = Math.max(0, Math.min(sx * z - tw / 2, wide - tw)), y = Math.min(sy * z - th / 2, canvas.height - th);
+    g.fillStyle = s.state === "alert" ? "#cf3a2b" : s.state === "watch" ? "#e6a92f" : "#201e1be0";
+    g.fillRect(x, y, tw, th);
+    if (p.player === selected) { g.strokeStyle = "#f1ece1"; g.strokeRect(x, y, tw, th); }
+    g.fillStyle = s.state === "watch" ? "#231a04" : "#fff"; g.fillText(text, x + size * .6, y + th / 2 + 1);
+  }
+}
+function startFilm() {
+  const film = data.film, inside = $("film-file");
+  $("felt-box").hidden = true; $("film-box").hidden = false;
+  video.style.aspectRatio = film.size.join(" / ");
+  if (inside) {                 // the film travels inside this page
+    const bytes = Uint8Array.from(atob(inside.textContent), c => c.charCodeAt(0));
+    inside.remove();
+    video.src = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+  } else video.src = film.src;
+  $("links").hidden = !Object.keys(film.links).length;
+  $("links").replaceChildren(...Object.entries(film.links).map(([t, to]) => el("a", { href: to }, t)));
+  $("speed").replaceChildren(...SPEEDS.map(([v, t]) => el("option", { value: v }, t)));
+  $("speed").addEventListener("change", () => { video.playbackRate = Number($("speed").value); });
+  $("film-key").replaceChildren(...KIND.map(([t, c]) => { const i = el("i"); i.style.background = c; return el("span", {}, i, t); }),
+    film.typed ? el("span", {}, "Bets typed in") : "");
+  const loop = () => { if (!video.paused) { followFilm(); requestAnimationFrame(loop); } };
+  video.addEventListener("play", () => { video.playbackRate = Number($("speed").value); draw(); loop(); });
+  for (const e of ["pause", "seeked", "loadeddata"]) video.addEventListener(e, () => { followFilm(); draw(); });
+  $("boxes").addEventListener("click", play);
+}
+
 function drawControls(manual) {
   const n = data.rounds.length;
   $("controls").hidden = manual && !n;
   for (const id of ["play", "speed-label"]) $(id).hidden = manual;
-  $("play").textContent = timer ? "Pause" : "Play";
+  $("play").textContent = timer || data.film && !video.paused ? "Pause" : "Play";
   $("back").disabled = pos <= 0;
   $("next").disabled = pos >= n - 1 && step == null;
   $("scrub").max = Math.max(n - 1, 0);
@@ -532,9 +611,9 @@ function drawPlayers(now, i) {
       el("td", {}, stateTag(s.state)),
       el("td", {}, el("button", { className: "name", type: "button" }, p.player),
         truth ? el("div", { className: "quiet small" }, truth) : null),
-      el("td", { className: "num" }, down.length ? money(down.reduce((a, x) => a + x.bet, 0)) : now.spots.some(x => x.player === p.player && x.unread) ? "unread" : "none"),
-      el("td", { className: "num" }, String(s.hands)),
-      el("td", { className: "num" }, s.score == null ? "\u2013" : s.score.toFixed(0)));
+      el("td", { className: "num" }, down.length ? money(down.reduce((a, x) => a + x.bet, 0)) + (down.some(x => x.unsure) ? "?" : "") : now.spots.some(x => x.player === p.player && x.unread) ? "unread" : "none"),
+      el("td", { className: "num" }, s.unread ? `${s.hands} of ${s.hands + s.unread}` : String(s.hands)),
+      el("td", { className: "num" }, s.points));
     if (p.player === selected) row.setAttribute("aria-current", "true");
     row.addEventListener("click", () => { selected = p.player; draw(); });
     return row;
@@ -549,12 +628,12 @@ function drawPlayers(now, i) {
 
 const current = () => data.players.find(p => p.player === selected);
 
-const PARTS = [["Bets follow the count"], ["More money at good counts"], ["Joins and leaves with it"], ["Plays follow the count"], ["Mistakes"]];
+const PARTS = [["Bets follow the count"], ["More money at good counts"], ["Joins and leaves with it"], ["Plays follow the count"], ["Mistakes"], ["Fits a strategy that pays"], ["Beats luck, habit and hunches"], ["Recent cards explain it"], ["Acts at the right moments"]];
 function drawReasons(i) {
   const p = current();
   $("why-title").textContent = p ? `Why ${p.player} has this score` : "Why this score";
   const s = p && asOf(p, i), list = s ? s.reasons : [];
-  $("why-note").textContent = !s || s.k < 0 ? "No finished hands yet." : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. Evidence adds up on the right and must pass the mark.`;
+  $("why-note").textContent = !s || s.k < 0 ? s && s.unread ? `None of ${s.unread} hands could be judged, because the bets could not be read.` : "No finished hands yet." : `After ${s.hands} hand${s.hands === 1 ? "" : "s"}. Evidence adds up on the right and must pass the mark.`;
   $("parts").hidden = !s || s.k < 0;
   if (s && s.k >= 0) {
     const parts = p.parts[s.k], need = p.needed[s.k], sum = parts.reduce((a, b) => a + b, 0);
@@ -579,10 +658,12 @@ function drawAlerts(i) {
   const alerts = data.players.filter(p => asOf(p, i).crossed != null)
     .map(p => ({ p, k: p.alert_hand - 1, at: p.at[p.alert_hand - 1] })).sort((a, b) => b.at - a.at);
   $("no-alerts").textContent = alerts.length ? "Newest first, with the first reason at that moment" : i >= 0 ? `None up to round ${number(i)}.` : "None yet.";
-  const key = JSON.stringify(alerts.map(a => [a.p.player, a.at, why(a.p, a.k)]));
+  const now = new Map(alerts.map(a => [a.p, asOf(a.p, i)]));
+  const key = JSON.stringify(alerts.map(a => [a.p.player, a.at, now.get(a.p).name, now.get(a.p).full, why(a.p, a.k)]));
   if (key === logged) return;      // keeps screen readers from repeating the log
   logged = key;
-  const top = alerts[0];
+  // Only a full alert gets the banner. A note stands it down, and the log below keeps both.
+  const loud = newestFull(i, p => asOf(p, i).state !== "note"), top = loud ? { p: loud, k: loud.full_hand - 1, at: loud.at[loud.full_hand - 1] } : null;
   $("alarm").hidden = !top;
   if (top) {
     const go = el("button", { type: "button" }, "Show the evidence");
@@ -593,6 +674,7 @@ function drawAlerts(i) {
     const go = el("button", { type: "button" }, `Round ${number(at)}: ${p.player}`);
     go.addEventListener("click", () => { selected = p.player; seek(at); });
     return el("li", {}, go, el("div", { className: "quiet small" }, `Score ${p.scores[k].toFixed(0)} after ${k + 1} hands`),
+      el("div", { className: "small" }, `Now: ${now.get(p).name}.` + (now.get(p).full != null ? ` Full alert from round ${number(p.at[now.get(p).full])}.` : "")),
       el("div", { className: "small" }, why(p, k)[0] || ""));
   }));
 }
@@ -723,7 +805,7 @@ function showTip(i) {
   g.tip.replaceChildren(el("div", { className: "quiet" }, `Round ${number(i)}, shoe ${r.shoe}`),
     line("var(--bet)", g.bets[i] == null ? "none" : money(g.bets[i]), "bet"),
     line("var(--tc)", signed(r.tc_before), "true count"),
-    line("var(--score)", s.score == null ? "\u2013" : s.score.toFixed(0), `score (alert ${data.alert_line})`),
+    line("var(--score)", s.points, `score (alert ${data.alert_line})`),
     line("transparent", net == null ? "\u2013" : (net > 0 ? "+" : net < 0 ? "\u2212" : "") + money(Math.abs(net)), "won or lost"));
   g.pointer.setAttribute("d", g.upright(i));
   const w = g.tip.offsetWidth, at = g.x(i);
@@ -738,7 +820,7 @@ function drawFigures() {
   for (let i = known(); i >= 0 && rows.length < 500; i--) {
     const r = data.rounds[i], bet = own(r.bets, p.player), net = own(r.net, p.player), s = asOf(p, i);
     rows.push(el("tr", {}, ...[number(i), bet == null ? "none" : money(bet), signed(r.tc_before),
-      net == null ? "\u2013" : money(net), s.score == null ? "\u2013" : s.score.toFixed(0)]
+      net == null ? "\u2013" : money(net), s.points]
       .map(v => el("td", { className: "num" }, String(v)))));
   }
   body.replaceChildren(...rows);
@@ -798,11 +880,18 @@ function seek(i) {
   step = null;
   if (last < 0) pos = -1;
   following = data.mode === "manual" && pos === last;
+  if (data.film && pos >= 0) video.currentTime = data.film.ends[pos] + .05;
   draw();
 }
-const alertsBy = i => data.players.filter(p => asOf(p, i).crossed != null).length;
-function pause() { clearTimeout(timer); timer = null; }
+const alertsBy = i => fullBy(i).length;
+const newestFull = (i, which = () => true) => fullBy(i).filter(which).sort((a, b) => b.at[b.full_hand - 1] - a.at[a.full_hand - 1])[0];
+function pause() { clearTimeout(timer); timer = null; if (data.film) video.pause(); }
 function play() {
+  if (data.film) {
+    if (!video.paused) return video.pause();
+    if (video.ended) video.currentTime = 0;
+    return void video.play().catch(() => draw());       // a browser may refuse until someone presses Play
+  }
   if (timer) { pause(); return draw(); }
   if (!data.rounds.length) return;
   if (pos >= data.rounds.length - 1 && step == null) { pos = 0; step = 0; }
@@ -828,7 +917,7 @@ function tick() {
   const fired = alertsBy(known()) > before;
   if (fired) {           // stop and show who it is
     pause();
-    selected = data.players.filter(p => asOf(p, known()).crossed != null).sort((a, b) => b.at[b.alert_hand - 1] - a.at[a.alert_hand - 1])[0].player;
+    selected = newestFull(known()).player;
   }
   draw();
 }
@@ -838,7 +927,7 @@ $("back").addEventListener("click", () => { pause(); seek(step == null ? pos - 1
 $("next").addEventListener("click", () => { pause(); seek(step == null ? pos + 1 : pos); });
 $("scrub").addEventListener("input", e => { pause(); seek(Number(e.target.value)); });
 for (const name of ["screen", "results"]) $(`tab-${name}`).addEventListener("click", () => {
-  if (name === "results" && timer) { pause(); draw(); }
+  if (name === "results" && (timer || data.film)) { pause(); draw(); }
   for (const n of ["screen", "results"]) { $(n).hidden = n !== name; $(`tab-${n}`).setAttribute("aria-selected", String(n === name)); }
   if (name === "screen") drawChart();
 });
@@ -914,7 +1003,8 @@ async function poll() {
 }
 
 load(JSON.parse($("session").textContent));
-if (data.demo) {
+if (data.film) { startFilm(); following = false; pos = data.rounds.length ? 0 : -1; step = pos < 0 ? null : 0; }
+if (data.demo && data.players.length) {
   pos = 0; step = 0;
   selected = data.players.reduce((a, b) => Math.max(...data.rounds.map(r => own(r.bets, a.player) || 0)) >= Math.max(...data.rounds.map(r => own(r.bets, b.player) || 0)) ? a : b).player;
 }

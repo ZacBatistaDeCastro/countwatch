@@ -83,7 +83,7 @@ def score(events_path, truth: dict[str, str] | None = None, date: str = "", entr
         return sum(s in {shoe[r] for r in mine} and r <= max(mine) for r, s in shoe.items())
     rows = []
     for n, p in enumerate(sorted(first), 1):
-        a = detector.assess(tracker.logs[p], tracker.rules.decks)
+        a = detector.assess(tracker.logs[p], tracker.rules)
         rows.append({"session": session, "seat": f"Player {n}", "truth": truth[p], "date": date, "entry": entry,
                      "decks": tracker.rules.decks, "hands": sum(q == p for q, _ in played),
                      "watched": watched(p), "score": a.score, "alert_hand": a.alert_hand,

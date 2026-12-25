@@ -3,6 +3,9 @@
     pip install -r redteam/requirements.txt
     python redteam/attack.py                      # a quick look, about a minute
     python redteam/attack.py --sessions 200       # steadier numbers
+    python redteam/attack.py --sessions 200 --out results/attack.json     # for the pages
+
+disguises.json holds disguises drawn at random that still make money.
 
 Every counter should be flagged and no ordinary player should be. Disguised counters are
 the ones that get away; see docs/RED_TEAM.md for the full results.
@@ -11,6 +14,7 @@ the ones that get away; see docs/RED_TEAM.md for the full results.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import zlib
@@ -128,6 +132,7 @@ INNOCENT.update(
         "hunch_sticky": dict(I, bet=CARDMEM, spread=4, p1=8, p2=0.6, p3=0.3),
     }
 )
+RANDOM_BETTORS = ("perfect_basic_random", "in_and_out", "random_1-4", "stands_16v10_half")     # flagged most by some versions
 COMPANY = ["flat", "random_1-4", "hot_hand", "flat", "random_sticky_1-8"]
 
 
@@ -228,7 +233,14 @@ def to_events(o, rl, net=False):
 _detector = None
 
 
-def flagged(job) -> tuple[str, bool, bool]:
+def disguises() -> dict[str, dict]:
+    found = json.loads(Path(__file__).with_name("disguises.json").read_text())["disguises"]
+    keep = lambda d: {k: v for k, v in d.items() if k not in ("earns", "of_open_counter")}
+    return {f"disguise {i + 1}": dict(E, leave_shoe=1, **keep(d)) for i, d in enumerate(found)}
+
+
+def flagged(job) -> tuple[str, list[bool], list[bool]]:
+    """Alerted, and alerted or marked 'review first', by half the session and by its end."""
     global _detector
     _detector = _detector or Detector.load()
     name, kind, seed, rounds = job
@@ -236,9 +248,11 @@ def flagged(job) -> tuple[str, bool, bool]:
     tracker = track(to_events(log, rules()))
     who = f"P{seat + 1}"
     if who not in tracker.logs or not tracker.logs[who].rows:
-        return name, False, False
-    a = _detector.assess(tracker.logs[who], tracker.rules.decks)
-    return name, a.alert, a.alert or a.second_hand is not None
+        return name, [False] * 2, [False] * 2
+    a = _detector.assess(tracker.logs[who], tracker.rules.decks)      # who is flagged, not whether they beat the house
+    hands = [sum(r < end for r in a.rounds) for end in (rounds // 2, rounds)]
+    alert = [a.alert_hand is not None and a.alert_hand <= n for n in hands]
+    return name, alert, [x or (a.second_hand is not None and a.second_hand <= n) for x, n in zip(alert, hands)]
 
 
 def main():
@@ -247,26 +261,35 @@ def main():
     ap.add_argument("--rounds", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workers", type=int, default=os.cpu_count())
+    ap.add_argument("--out", help="also write the counts to this file")
     a = ap.parse_args()
+    results = {}
     with ProcessPoolExecutor(a.workers) as pool:
-        for title, kinds in (
-            ("Counters: flagged is good", COUNTERS),
-            ("Ordinary players: flagged is a false alarm", INNOCENT),
+        for title, kinds, n in (
+            ("Counters: flagged is good", COUNTERS, a.sessions),
+            ("Random disguises that make money: flagged is good", disguises(), max(1, a.sessions // 10)),
+            ("Ordinary players: flagged is a false alarm", INNOCENT, a.sessions),
+            ("Random bettors, five times as many: flagged is a false alarm", {f"extra {k}": INNOCENT[k] for k in RANDOM_BETTORS}, 5 * a.sessions),
         ):
-            jobs = [
-                (n, k, zlib.crc32(f"{a.seed}/{n}/{i}".encode()), a.rounds)
-                for n, k in kinds.items()
-                for i in range(a.sessions)
-            ]
-            found = {n: [] for n in kinds}
+            jobs = [(k, p, zlib.crc32(f"{a.seed}/{k}/{i}".encode()), a.rounds) for k, p in kinds.items() for i in range(n)]
+            found = {k: [] for k in kinds}
             for name, *hit in pool.map(flagged, jobs, chunksize=5):
                 found[name].append(hit)
             print(f"\n{title}\n{'':34}{'alert':>8}{'or review first':>18}")
             for name, hits in found.items():
-                alert, noticed = np.mean(hits, axis=0)
-                print(f"{name.replace('_', ' '):34}{alert:8.0%}{noticed:18.0%}")
-            total = np.mean([h for hits in found.values() for h in hits], axis=0)
-            print(f"{'all, ' + str(len(jobs)) + ' sessions':34}{total[0]:8.1%}{total[1]:18.1%}")
+                alert, noticed = np.mean(hits, axis=0)[:, 1]
+                if not name.startswith("disguise "):
+                    print(f"{name.replace('_', ' '):34}{alert:8.0%}{noticed:18.0%}")
+            every = [h for hits in found.values() for h in hits]
+            for part, when in ((0, f"by round {a.rounds // 2}"), (1, f"by round {a.rounds}")):
+                alert, noticed = np.mean(every, axis=0)[:, part]
+                print(f"{f'all, {len(jobs)} sessions, {when}':34}{alert:8.1%}{noticed:18.1%}")
+            results[title.split(":")[0]] = {k: [len(v), *np.sum(v, axis=0).tolist()] for k, v in found.items()}
+    if a.out:
+        note = "sessions, [alerted by half time, by the end], [the same or marked 'review first']"
+        rows = [f"{json.dumps(g)}: {{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in r.items()) + "\n }" for g, r in results.items()]
+        head = json.dumps({"rounds": a.rounds, "columns": note})[:-1]
+        Path(a.out).write_text(head + ', "groups": {\n ' + ",\n ".join(rows) + "\n}}\n")
 
 
 if __name__ == "__main__":

@@ -8,17 +8,22 @@ type            fields
 table_open      table, rules (see rules.Rules.to_dict), recording?
                                                        recording is an id that stays the
                                                        same however often it is saved
-shuffle         none. A new shoe starts; the count resets.
+shuffle         only?                                  a new shoe starts; the count resets. only is true
+                                                       when it is known that the cards were not shuffled
+                                                       again before the next shuffle event
 mid_shoe_start  cards_gone?                            recording begins, or resumes
                                                        after a gap, inside a shoe
 player_joined   player, spot
 player_left     player
-bet             player, spot, amount, confidence?      sent before deal_start
+bet             player, spot, amount, confidence?,     sent before deal_start. unsure is true when chips were
+                unsure?                                seen and the amount is only the likeliest one. Such a
+                                                       bet is scored, but never makes or clears a winner
 deal_start      round, unread?                         bets are closed. unread lists players
                                                        whose bet was seen but not read
 card            rank | probs | neither, to, hand?, confidence?
 insurance       player, spot                           only when a bet is made
-action          player, spot, hand, action             hit stand double split surrender
+action          player, spot, action, hand?,           hit stand double split surrender. One read with
+                confidence?                            less than 0.8 is not held against the player
 round_end       net?, unread?                          net is {player: chips won or lost}. unread lists
                                                        players whose stake changed to one not read
 truth           players, date?                         last line of a test game: {player: "counter" or
@@ -82,6 +87,8 @@ def validate(event: dict) -> dict:
             raise ValueError("table_open.recording must be text")
         if not isinstance(event["rules"], dict):
             raise ValueError("table_open.rules must be an object")
+    if kind == "shuffle" and not isinstance(event.get("only", False), bool):
+        raise ValueError("shuffle.only must be true or false")
     if kind == "mid_shoe_start" and event.get("cards_gone") is not None and not _number(event["cards_gone"], 0, 416):
         raise ValueError("mid_shoe_start.cards_gone must be between 0 and 416")
     if kind == "round_end" and event.get("net") is not None:
@@ -114,6 +121,8 @@ def validate(event: dict) -> dict:
         raise ValueError("confidence must be between 0 and 1")
     if kind == "bet" and not (_number(event["amount"], 0, 1e9) and event["amount"] > 0):
         raise ValueError("bet.amount must be a positive number")
+    if kind == "bet" and not isinstance(event.get("unsure", False), bool):
+        raise ValueError("bet.unsure must be true or false")
     if kind == "action" and event["action"] not in ACTIONS:
         raise ValueError(f"unknown action {event['action']!r}")
     return event

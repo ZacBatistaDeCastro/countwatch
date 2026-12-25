@@ -18,8 +18,10 @@ from pathlib import Path
 
 from .count import VALUES, rank_index
 from .detector import ALERT_LINE, WATCH_LINE, Assessment, Detector
+from .edge import alert_word
 from .events import read_jsonl, write_jsonl
-from .rules import PRESETS, Rules
+from .monitor import seen_betting
+from .rules import Rules, named_rules
 from .strategy import hand_value
 from .tracker import Tracker
 
@@ -155,12 +157,13 @@ class ManualTable:
         if not 1 <= len(names) <= 9 or not all(names) or len(set(names)) != len(names):
             raise ValueError("a table needs 1 to 9 players with different names")
         self.rebuild([{"type": "table_open", "table": "manual", "recording": uuid.uuid4().hex[:16],
-                       "rules": (rules or PRESETS["home_2d"]).to_dict()},
+                       "rules": (rules or named_rules(None)).to_dict()},
                       {"type": "shuffle"},
                       *({"type": "player_joined", "player": n, "spot": i + 1} for i, n in enumerate(names))])
 
     # State ------------------------------------------------------------
     def rebuild(self, events: list[dict]) -> None:
+        old = self.tracker.logs if hasattr(self, "tracker") else {}
         self.events: list[dict] = []
         self.tracker = Tracker(strict=True)
         self.seats: dict[int, str] = {}
@@ -168,6 +171,10 @@ class ManualTable:
         self._clear_shoe()
         for e in events:
             self._emit(e)
+        # Scoring goes on from where it was. It checks for itself that the rounds it knew have not changed.
+        for player, log in self.tracker.logs.items():
+            if player in old:
+                log.memo = old[player].memo
         self.revision += 1
         self.round_revision += 1
 
@@ -621,13 +628,15 @@ def save_events(table: ManualTable, path) -> None:
 
 def state_word(a: Assessment, min_hands: int) -> str:
     if a.alert:
-        return "ALERT"
+        return f"{alert_word(a.level)}, {a.flag}"
+    if a.poor_feed and not a.can_alert:
+        return f"cannot judge ({'the big bets often could not be read' if a.big_unread else 'the feed has faults'})"
     if not a.can_alert:
         return f"early (needs {min_hands} rounds)"
     if a.score >= WATCH_LINE or a.second_hand:
         return "watch"
     if a.poor_feed:
-        return "cannot judge (the feed has faults)"
+        return f"cannot judge ({'the big bets often could not be read' if a.big_unread else 'the feed has faults'})"
     return "no sign" if a.enough_evidence else "early (not enough shoes yet)"
 
 
@@ -674,9 +683,9 @@ def run(rules: Rules | None = None, players: int | list[str] = 2, save=None, det
         if said:
             print("  " + said.replace("\n", "\n  "))
         if len(table.tracker.history) > rounds:
-            for player in table.tracker.history[-1]["bets"]:
-                a = detector.assess(table.tracker.logs[player], table.rules.decks)
-                print(f"  {player}: score {a.score:.0f} of 100 (alert at {ALERT_LINE:.0f}), "
+            for player in seen_betting(table.tracker):
+                a = detector.assess(table.tracker.logs[player], table.rules)
+                print(f"  {player}: {a.points}{' of 100' if a.points != 'no score' else ''} (alert at {ALERT_LINE:.0f}), "
                       f"{a.hands} hands, {state_word(a, detector.min_hands)}")
                 for reason in a.reasons if a.alert or a.score >= WATCH_LINE else ():
                     print(f"    - {reason}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import webbrowser
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -12,19 +13,57 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from . import trials
-from .detector import (ALERT_LINE, HUNCH_NOTE, SECOND_NOTE, WATCH_LINE, Detector, badly_read, enough_evidence, evidence,
+from .detector import (ALERT_LINE, FADED_NOTE, HUNCH_NOTE, SECOND_NOTE, WATCH_LINE, Detector, badly_read, enough_evidence, evidence,
                        maybe_hunch, patience, reasons)
+from .edge import LEVEL, in_words
 from .events import read_jsonl
-from .features import features
+from .features import _recent_cards, features
 from .manual import HELP, CommandError, ManualTable, open_table, save_events
 from .rules import Rules
-from .tracker import Tracker
+from .tracker import CHECK, PLAYED, ROUND, SHOE, TC, PlayerLog, Tracker, big_bets_unread, read_for_sure
 
 PAGE = Path(__file__).with_name("dashboard.html")
 RECORDER = Path(__file__).resolve().parents[1] / "docs" / "record.html"
 SIMULATED = Path(__file__).with_name("simulated.json")
 SLOT = "__SESSION_DATA__"
 MAX_BODY = 1_000_000
+
+
+@dataclass
+class _Hands:
+    """What the page says about each hand, kept in `PlayerLog.memo`. A hand only looks back, so it is worked out once."""
+    X: np.ndarray
+    rows: np.ndarray
+    said: list = field(default_factory=list)        # reasons after each hand, None where the score was not worth watching yet
+    poor: list = field(default_factory=list)        # hands after which the feed was too poor to clear anyone
+    judged: int = 0                                 # hands looked at for `poor`,
+    tried: int = 0                                  # and for `enough`
+    enough: int | None = None                       # first hand after which a low score means something
+
+
+def _hands(log: PlayerLog, X: np.ndarray, idx: np.ndarray, rows: np.ndarray, watched) -> _Hands:
+    new, old = _Hands(X, rows), log.memo.pop("page", None)      # taken out while in use, as in strategies.py
+    if not len(X):
+        return new
+    if old and len(old.rows) <= len(rows) and len(old.X) <= len(X):
+        before = rows[:len(old.rows)]
+        if np.array_equal(before, old.rows) and np.array_equal(X[:len(old.X)], old.X):
+            new.said, new.tried, new.enough = old.said, old.tried, old.enough
+        if np.array_equal(before[:, [PLAYED, SHOE, CHECK]], old.rows[:, [PLAYED, SHOE, CHECK]]):    # all that badly_read uses
+            new.poor, new.judged = old.poor, old.judged
+    new.said += [None] * (len(X) - len(new.said))
+    lately = _recent_cards(rows[:, TC], rows[:, SHOE]) if watched[-1] and None in new.said else None
+    for k, (x, i, on) in enumerate(zip(X, idx, watched)):
+        if on and new.said[k] is None:
+            new.said[k] = reasons(x, rows[:i + 1], lately[:i + 1]) + ([HUNCH_NOTE] if maybe_hunch(x) else [])
+    new.poor += [k for k, i in enumerate(idx[new.judged:], new.judged) if badly_read(rows[:i + 1])]
+    new.judged = len(X)
+    while new.enough is None and new.tried < len(X):
+        if enough_evidence(rows[:idx[new.tried] + 1]):
+            new.enough = new.tried
+        new.tried += 1
+    log.memo["page"] = new
+    return new
 
 
 def session_data(tracker: Tracker, detector: Detector) -> dict:
@@ -39,30 +78,40 @@ def session_data(tracker: Tracker, detector: Detector) -> dict:
     texts: dict[str, int] = {}
     players = []
     for log in tracker.logs.values():
-        entry = detector.assess(log, tracker.rules.decks).to_dict()
+        entry = detector.assess(log, tracker.rules).to_dict()
         X, idx = features(log, tracker.rules.decks)
         rows = np.asarray(log.rows, float)
-        calm, _ = features(log, tracker.rules.decks, forget_recent=True)
         # As in Detector.assess: no reasons until the score has been worth watching.
         watched = np.maximum.accumulate(entry["scores"]) >= WATCH_LINE if len(X) else []
+        hands = _hands(log, X, idx, rows, watched)
+        # Rounds after which the big bets start or stop being the ones that can't be read, as [round, 0 or 1].
+        rounds, hidden = big_bets_unread(*read_for_sure(log, rows))
+        turns = np.flatnonzero(np.diff(np.r_[False, hidden]))
+        entry["hidden"] = [[int(rounds[k]), int(hidden[k])] for k in turns]
+        unseen = np.r_[False, hidden][np.searchsorted(rounds, rows[idx, ROUND], side="right")] if len(X) else []
+        # Whether the counting beats the house, as it stood after each hand from the alert on.
+        first = (entry["alert_hand"] or np.inf)
+        named = detector.named(log, tracker.rules, X, idx, entry["alert_hand"]) if len(X) else []
+        entry["levels"] = [LEVEL[name] for name, _ in named]
         entry["reason_log"] = [
             [texts.setdefault(t, len(texts))
-             for t in reasons(x, rows[:i + 1]) + ([HUNCH_NOTE] if maybe_hunch(x, c) else [])
+             for t in said + ([in_words(named[k - first][1], named[k - first][0], unseen[k - 1])] if k >= first else [])
+             + ([FADED_NOTE] if k > first and entry["scores"][k - 1] < ALERT_LINE else [])
              + ([SECOND_NOTE] if k >= (entry["second_hand"] or np.inf) else [])] if on else []
-            for k, (x, c, i, on) in enumerate(zip(X, calm, idx, watched), 1)]
-        # What each of the five numbers adds to the score, and the total an alert needs at that hand.
+            for k, (said, on) in enumerate(zip(hands.said, watched), 1)]
+        # What each of the nine numbers adds to the score, and the total an alert needs at that hand.
         entry["parts"] = (evidence(X) * detector.weights).round(2).tolist() if len(X) else []
         entry["needed"] = (detector.threshold - patience(X)).round(2).tolist() if len(X) else []
         # Hands after which the feed was too poor to clear anyone.
-        entry["poor"] = [k for k, i in enumerate(idx) if badly_read(rows[:i + 1])]
+        entry["poor"] = list(hands.poor)
         # First hand at which an alert is possible.
         entry["alert_from"] = next((k for k, ok in enumerate(detector.enough_hands(X)) if ok), None) if len(X) else None
         # First hand after which a low score means something.
-        entry["enough_from"] = next((k for k, i in enumerate(idx) if enough_evidence(rows[:i + 1])), None)
+        entry["enough_from"] = hands.enough
         players.append(entry)
     return {"rules": tracker.rules.to_dict(), "alert_line": ALERT_LINE, "watch_line": WATCH_LINE,
             "min_hands": detector.min_hands, "rounds": tracker.history, "players": players,
-            "reason_text": list(texts), "warnings": tracker.warnings, "recounted": tracker.recounted}
+            "reason_text": list(texts), "warnings": tracker.warnings, "left_out": tracker.left_out(), "recounted": tracker.recounted}
 
 
 def results_data(trial_file=trials.DEFAULT) -> dict:
@@ -89,7 +138,7 @@ def render(data: dict) -> str:
 class _Deals:
     """The cards and bets of each round in the order they were seen, for the replay.
 
-    One short list per step: ["bet", spot, player, amount], ["card", to, hand, rank, running
+    One short list per step: ["bet", spot, player, amount, 1 if unsure], ["card", to, hand, rank, running
     count, true count, decks left], ["act", spot, hand, action] or ["ins", spot]. An amount
     of null is a bet that was seen but could not be read.
     """
@@ -111,7 +160,7 @@ class _Deals:
             (self.rounds[-1] if kind == "round_end" and self.rounds else self.steps).append(
                 ["bet", self.seats.get(player), player, None])
         if kind == "bet":
-            self.steps.append(["bet", e["spot"], e["player"], e["amount"]])
+            self.steps.append(["bet", e["spot"], e["player"], e["amount"], *([1] if e.get("unsure") else [])])
         elif kind == "card":
             rank = e.get("rank") or (max(e["probs"], key=e["probs"].get) if e.get("probs") else "?")
             c = tracker.count
@@ -126,18 +175,38 @@ class _Deals:
             self.steps = [s for s in self.steps if s[0] == "bet"]
 
 
+class _Replay:
+    """The deals of a session that is still growing. Only new events are followed."""
+
+    def __init__(self):
+        self._start()
+
+    def _start(self):
+        self.events, self.tracker, self.deals = [], Tracker(strict=False), _Deals()
+        self.tags, self.counted = None, 0       # the tags the first `counted` cards were counted with
+
+    def rounds(self, events: list[dict]) -> list[list]:
+        if events[:len(self.events)] != self.events:        # something was taken back or corrected
+            self._start()
+        for e in events[len(self.events):]:
+            if e["type"] == "table_open":
+                self.deals, self.counted = _Deals(), 0
+            self.tracker.feed(e)
+            self.deals.add(e, self.tracker)
+        self.events = list(events)
+        # If a misread rank was corrected later, the replay shows the corrected count throughout.
+        tags = self.tracker.count.tags
+        if tags is not self.tags:
+            self.tags, self.counted = tags, 0
+        for step, tally, decks in self.deals.cards[self.counted:]:
+            step[4], step[5] = round(float(tally @ tags), 1), round(float(tally @ tags) / decks, 1)
+        self.counted = len(self.deals.cards)
+        # A copy, as a page may still be sending the last answer when a count is corrected.
+        return [[list(step) for step in steps] for steps in self.deals.rounds]
+
+
 def _deals(events) -> list[list]:
-    tracker, deals = Tracker(strict=False), _Deals()
-    for e in events:
-        if e["type"] == "table_open":
-            deals = _Deals()
-        tracker.feed(e)
-        deals.add(e, tracker)
-    # If a misread rank was corrected later, the replay shows the corrected count throughout.
-    tags = tracker.count.tags
-    for step, tally, decks in deals.cards:
-        step[4], step[5] = round(float(tally @ tags), 1), round(float(tally @ tags) / decks, 1)
-    return deals.rounds
+    return _Replay().rounds(list(events))
 
 
 def replay_data(events_path, truth: dict[str, str] | None = None, detector: Detector | None = None,
@@ -165,11 +234,12 @@ class _Live:
         self.detector = Detector.load()
         self.lock = threading.Lock()
         self._scored = None
+        self._replay = _Replay()
 
     def state(self) -> dict:
         t = self.table
         if self._scored is None or self._scored[0] != t.round_revision:
-            self._scored = (t.round_revision, {**session_data(t.tracker, self.detector), "deals": _deals(t.events)})
+            self._scored = (t.round_revision, {**session_data(t.tracker, self.detector), "deals": self._replay.rounds(t.events)})
         return {"mode": "manual", "version": t.revision, "table": "manual entry", "help": HELP,
                 "saved_to": str(self.save) if self.save else None, **self._scored[1],
                 "rules": t.rules.to_dict(), "live": t.snapshot()}

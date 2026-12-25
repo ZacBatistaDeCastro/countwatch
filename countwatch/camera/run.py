@@ -7,16 +7,20 @@ import threading
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from .. import dashboard
 from ..events import write_jsonl
 from ..manual import ManualTable, _status, state_word
-from ..rules import PRESETS as RULES
-from . import decktest
+from ..edge import alert_word
+from ..monitor import seen_betting
+from ..rules import named_rules
+from . import decktest, filmsetup
 from . import layout as layouts
-from .capture import open_source, recording_id
+from .capture import is_camera, on_the_side, open_source, recording_id
 from .markers import FixedView, project
 from .pipeline import CameraRun
+from . import profile as profiles
 from . import table as tables
 from .reader import TableReader
 
@@ -52,6 +56,47 @@ class _Handler(dashboard._Handler):
         super()._send(status, body, kind, **headers)
 
 
+class KnownTable(CameraRun):
+    """A camera run that starts with what a profile knows about the table, collects one for the next game, or both."""
+
+    def __init__(self, *a, known: profiles.Profile | None = None, learner: profiles.Learner | None = None, **k):
+        super().__init__(*a, **k)
+        self.known, self.learner = known, learner
+        if known:
+            self.trust = known.trust()
+
+    def _pile_reader(self, frame, h):
+        reader = super()._pile_reader(frame, h)
+        if self.known:
+            self.known.fill(reader, frame)
+        return reader
+
+    def _see(self, t, frame):
+        sight = super()._see(t, frame)
+        if self.learner and self.finder.homography is not None:
+            self.learner.see(t, frame, self.finder.homography, self.piles)
+        return sight
+
+
+SEARCH = 20.0       # seconds of pictures in which a known table must be found
+
+
+def find_table(known: profiles.Profile, source) -> np.ndarray:
+    """Where the table's corners are, from the first picture that shows enough of it. Hands and cards may hide it at first."""
+    pictures, tried = open_source(source, max_fps=1), None
+    try:
+        for t, frame in pictures:
+            try:
+                return known.find(frame)
+            except ValueError as err:
+                tried = err
+            if t > SEARCH:
+                break
+    finally:
+        pictures.close()
+    raise ValueError(f"{tried or 'no picture came'}. Set this table up first, see docs/LIVE_VIDEO.md")
+
+
 def get_layout(name: str) -> layouts.Layout:
     if name in layouts.PRESETS:
         return layouts.PRESETS[name]()
@@ -60,11 +105,22 @@ def get_layout(name: str) -> layouts.Layout:
     raise ValueError(f"unknown layout {name!r}: use {', '.join(layouts.PRESETS)} or a layout file")
 
 
+def rules_of(a, **more):
+    """The table's rules as given on the command line."""
+    if a.burn is not None and not 0 <= a.burn <= 52:
+        raise ValueError(f"--burn {a.burn} should be a number of cards")
+    given = {"decks": a.decks, "penetration": a.dealt, "burn_cards": a.burn, **more}
+    return named_rules(a.rules).with_(**{k: v for k, v in given.items() if v is not None})
+
+
 def fixed_view(text, layout):
     if not text:
         return None
     try:
-        return FixedView(layout, [[float(v) for v in p.split(",")] for p in text.split()])
+        corners = [[float(v) for v in p.split(",")] for p in text.split()]
+        if not np.isfinite([v for p in corners for v in p]).all():
+            raise ValueError("every corner needs two numbers")
+        return FixedView(layout, corners)
     except ValueError as err:
         raise ValueError(f"--corners: {err}") from None
 
@@ -102,13 +158,20 @@ def _bytes(jpeg):
 def run(a) -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)         # scores must show at once, also in a log file
-    layout = get_layout(a.layout)
-    finder = fixed_view(a.corners, layout)
-    table = tables.load(a.table) if a.table else None
+    profile = profiles.load(a.profile) if a.profile else None
+    if profile and (a.setup or a.table or a.layout != "home_2p"):
+        raise ValueError("--profile already holds the table map and the chips, so leave out --setup, --layout and --table")
+    setup = filmsetup.ready(a.setup, a.source, a.corners, a.layout != "home_2p") if a.setup else None
+    layout = profile.layout if profile else setup.layout() if setup else get_layout(a.layout)
+    finder = setup.finder(setup.shoes[0][0]) if setup else fixed_view(a.corners, layout)
+    if profile and finder is None:
+        finder = profiles.KnownView(profile, find_table(profile, a.source))
+        print("This is the table of the profile. Found it by the print on its cloth.")
+    table = profile.chips if profile else tables.load(a.table) if a.table else None
     if table and not table.has("top"):
-        raise ValueError(f"{a.table} has no photos of chips from above, which is what this camera sees")
+        raise ValueError(f"{a.table or a.profile} has no photos of chips from above, which is what this camera sees")
     for line in table.problems() if table else ():
-        print(f"NOTE from {a.table}: {line}")
+        print(f"NOTE from {a.table or a.profile}: {line}")
     if a.deck_test:
         good, lines = decktest.report(decktest.deck_test(a.source, layout, finder))
         print("\n".join(lines))
@@ -116,11 +179,20 @@ def run(a) -> None:
     if a.check:
         check(a.source, layout, a.check, finder, table=table)
         return
-    rules = RULES[a.rules].with_(**({"decks": a.decks} if a.decks else {}))
-    camera = CameraRun(open_source(a.source, realtime=a.realtime), layout, rules, TableReader(), a.mid_shoe, preview=bool(a.show),
-                       finder=finder, table=table)
+    rules = rules_of(a)
+    pictures = filmsetup.frames(a.source, setup, lambda: camera, open_source, realtime=a.realtime) if setup else open_source(a.source, realtime=a.realtime)
+    stacked = a.stacked or (profile.stacked if profile else None)
+    options = {"preview": bool(a.show), "finder": finder, "table": table, "stacked": stacked, "live": a.realtime or is_camera(a.source)}
+    learner = profiles.Learner(layout, table, stacked) if a.learn else None
+    if profile or learner:
+        camera = KnownTable(pictures, layout, rules, TableReader(), a.mid_shoe, known=profile, learner=learner, **options)
+    else:
+        camera = CameraRun(pictures, layout, rules, TableReader(), a.mid_shoe, **options)
     steps = camera.steps()
-    opening = next(steps).events
+
+    def known(events):          # a person has confirmed where each shoe of the film starts and ends
+        return [{**e, "only": True} if setup and e["type"] == "shuffle" else e for e in events]
+    opening = known(next(steps).events)
     opening[0]["recording"] = recording_id(a.source)
     live = dashboard._Live(ManualTable(events=opening), a.save)
     if a.show:
@@ -133,7 +205,7 @@ def run(a) -> None:
         print(f"{a.save} existed. The old one is now {a.save}.old")
     raw, warned, said, alerted = list(opening), (), {}, set()
     try:
-        for step in steps:
+        for step in on_the_side(steps):
             for w in step.status.get("warnings") or ():
                 # Chips come and go every round, so a warning about one is not repeated each time.
                 if step.t - said.get(w, -AGAIN) >= AGAIN if "table file" in w else w not in warned:
@@ -142,17 +214,23 @@ def run(a) -> None:
             warned = step.status.get("warnings") or ()
             if not step.events:
                 continue
-            raw += step.events
+            events = known(step.events)
+            raw += events
             before = live.table.round_revision
             with live.lock:
-                live.table.add_events(step.events)
-            if live.table.round_revision != before and any(e["type"] == "round_end" for e in step.events):
+                live.table.add_events(events)
+            if live.table.round_revision != before and any(e["type"] == "round_end" for e in events):
                 report(live, step.t, alerted)
                 write_jsonl(live.table.events, a.save)
     except KeyboardInterrupt:
         print()
     write_jsonl(live.table.events, a.save)
     print(f"Saved {len(live.table.tracker.history)} rounds in {a.save}. To step through them: python -m countwatch replay {a.save}")
+    if live.table.tracker.left_out():
+        print(f"NOTE: {live.table.tracker.left_out()}")
+    if learner:
+        learner.profile().save(a.learn)
+        print(f"Wrote {a.learn}. Next time at this table: --profile {a.learn}. It holds pictures of the table, so keep it as private as the film.")
     if live.table.events != raw:
         write_jsonl(raw, f"{a.save}.uncorrected")
     if a.show:
@@ -170,12 +248,12 @@ def report(live, t: float, alerted: set) -> None:
         for w in table.tracker.warnings:
             if w["round"] == last["round"]:
                 print(f"          WARNING: {w['text']}")
-        for player, bet in last["bets"].items():
-            a = live.detector.assess(table.tracker.logs[player], table.rules.decks)
-            print(f"          {player} bet {bet:g} at true count {last['tc_before']:+.1f}: score {a.score:.0f}, "
+        for player, bet in seen_betting(table.tracker).items():
+            a = live.detector.assess(table.tracker.logs[player], table.rules)
+            print(f"          {player} bet {'unread' if bet is None else format(bet, 'g')} at true count {last['tc_before']:+.1f}: {a.points}, "
                   f"{state_word(a, live.detector.min_hands)}")
-            if a.alert and player not in alerted:
-                alerted.add(player)
-                print(f"          ALERT for {player}. A person should review this:")
+            if a.alert and (player, a.flag) not in alerted:       # said once for each name an alert is given
+                alerted.add((player, a.flag))
+                print(f"          {alert_word(a.level)}: {player}, {a.flag}. A person should review this:")
                 for r in a.reasons:
                     print(f"            - {r}")

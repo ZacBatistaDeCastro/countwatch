@@ -8,6 +8,7 @@ still count separately. Suits are not read.
 
 from __future__ import annotations
 
+import os
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ import cv2
 import numpy as np
 
 from ..count import RANKS
+from .patches import Patchwork
 from .spots import second_look
 from .layout import CARD_H, CARD_W, CHIP_D
 
@@ -25,6 +27,7 @@ CHIP_COLOURS = ("white", "red", "green", "black", "blue", "purple")
 INDEX_X, INDEX_Y = 6.0, 8.3     # usual place of the rank on a card, mm from its corner
 MODEL = Path(__file__).with_name("reader.onnx")        # cards and chips, small
 CARDS = Path(__file__).with_name("cards.onnx")         # cards only, larger and better on real photos
+THREADS = min(os.cpu_count() or 2, 4)         # a model gains little from more
 
 
 @dataclass
@@ -108,14 +111,16 @@ class TableReader:
     With `card_model=None` the small model reads the cards too: faster, less accurate.
     """
 
-    def __init__(self, model=MODEL, threads: int = 2, card_line: float = .45, chip_line: float = .4, card_model=CARDS):
+    def __init__(self, model=MODEL, threads: int | None = None, card_line: float = .45, chip_line: float = .4, card_model=CARDS):
         import onnxruntime as ort
         for f in filter(None, (model, card_model)):
             if not Path(f).is_file():
                 raise FileNotFoundError(f"the model file {f} is missing. Model files are kept out of the repository: "
                                         "see docs/LIVE_VIDEO.md for where to put them")
         o = ort.SessionOptions()
-        o.intra_op_num_threads = threads
+        o.intra_op_num_threads = threads or THREADS
+        # Waiting threads would otherwise keep a core busy that the piles and the tracking could use.
+        o.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.net = ort.InferenceSession(str(model), o, providers=["CPUExecutionProvider"])
         self.card_line, self.chip_line = card_line, chip_line
         self.arm = CARD_W / 2 - INDEX_X, CARD_H / 2 - INDEX_Y       # from a corner to the card's centre, mm
@@ -125,16 +130,18 @@ class TableReader:
         self.card_net = ort.InferenceSession(str(card_model), o, providers=["CPUExecutionProvider"]) if card_model else None
         if self.card_net:               # it marks the middle of rank and suit together
             self.arm = 25.0, 31.0
+        self.places: dict = {}          # (model, place on the table) -> Patchwork
 
     def read(self, picture: np.ndarray) -> tuple[list[Card], list[Chip]]:
         out = self._run(self.net, "bgr", picture, 8)
         return self.read_cards(picture, out), self._chips(out)
 
-    def read_cards(self, picture: np.ndarray, out=None) -> list[Card]:
+    def read_cards(self, picture: np.ndarray, out=None, place=None) -> list[Card]:
+        """`place` names the part of the table shown. When the same one is read frame after frame, only what changed there is read again."""
         if self.card_net is not None:
-            corners = self._corners2(self._run(self.card_net, "image", picture, 16, 1 / 255))
+            corners = self._corners2(self._run(self.card_net, "image", picture, 16, 1 / 255, place))
         else:
-            corners = self._corners(self._run(self.net, "bgr", picture, 8) if out is None else out)
+            corners = self._corners(self._run(self.net, "bgr", picture, 8, place=place) if out is None else out)
         self._measure(corners)
         cards = merge(corners, self._arm, 6.0 if len(self.arms) >= 8 else 12.0)
         second_look(picture, cards, PX_MM)
@@ -160,20 +167,24 @@ class TableReader:
                 if 34 < abs(x) < 57 and 28 < y < 78:
                     self.arms.append((abs(x) / 2, y / 2))
                     self.by_rank[int(a[5].argmax())].append(self.arms[-1])
-        if len(self.arms) >= 8:
+        if len(self.arms) >= 4:             # soon enough for the first card dealt, or its two ends count as two cards
             self.arm = tuple(np.median(self.arms, 0))
         elif len(self.guesses) >= 4:
             self.arm = tuple(np.median(self.guesses, 0))
 
-    def read_chips(self, picture: np.ndarray) -> list[Chip]:
-        return self._chips(self._run(self.net, "bgr", picture, 8))
+    def read_chips(self, picture: np.ndarray, place=None) -> list[Chip]:
+        return self._chips(self._run(self.net, "bgr", picture, 8, place=place))
 
-    @staticmethod
-    def _run(net, name, picture, step, scale=1.0):
+    def _run(self, net, name, picture, step, scale=1.0, place=None):
+        def model(part):
+            x = part.transpose(2, 0, 1)[None].astype(np.float32)
+            return net.run(None, {name: x * np.float32(scale) if scale != 1 else x})[0][0]
+
         h, w = picture.shape[:2]
         pad = cv2.copyMakeBorder(picture, 0, -h % step, 0, -w % step, cv2.BORDER_REPLICATE)
-        x = pad.transpose(2, 0, 1)[None].astype(np.float32)
-        return net.run(None, {name: x * np.float32(scale) if scale != 1 else x})[0][0]
+        if place is None:
+            return model(pad)
+        return self.places.setdefault((name, place), Patchwork(model, step))(pad)
 
     def _corners2(self, out) -> list[tuple]:
         """The larger card-only model, which also says how big the index is and where the card's centre lies."""
@@ -269,15 +280,17 @@ def _group(corners, arm, slack, sided) -> tuple[list[Card], list]:
     cards: list[Card] = []
     alone = []
     while corners:
-        a = corners[0]
-        ways = sorted((*w, i) for i, b in enumerate(corners[1:], 1) for w in _same_card(a, b, arm(a[5]), slack, sided))
+        # The best fit goes first, or the upper corner of one card is taken with the lower one of an equal card on top.
+        fits = [sorted((*w, i) for i, b in enumerate(corners) if i != j for w in _same_card(a, b, arm(a[5]), slack, sided)) for j, a in enumerate(corners)]
+        first = min(range(len(corners)), key=lambda j: fits[j][0][0] if fits[j] else np.inf)
+        a, ways = corners[first], fits[first]
         if not ways:
             alone.append(a)
             corners = corners[1:]
             continue
         # Each corner of a card can be seen once. A second one belongs to a card just beside it.
         at, up = ways[0][1], ways[0][3]
-        places, members = {at}, [(at, 0)]
+        places, members = {at}, [(at, first)]
         for _, p, q, _, i in ways:
             if p == at and q not in places and all(i != j for _, j in members):
                 places.add(q)
@@ -286,5 +299,5 @@ def _group(corners, arm, slack, sided) -> tuple[list[Card], list]:
         corners = [c for i, c in enumerate(corners) if all(i != j for _, j in members)]
         q = np.exp(np.mean([np.log(c[5] + 1e-6) for _, c in same], 0))
         x, y = np.mean([np.subtract(c[:2], _turn(p, up)) for p, c in same], 0)
-        cards.append(Card(float(x), float(y), up % 180, q / q.sum(), a[6], len(same), tuple(c[:2] for _, c in same)))
+        cards.append(Card(float(x), float(y), up % 180, q / q.sum(), max(c[6] for _, c in same), len(same), tuple(c[:2] for _, c in same)))
     return cards, alone

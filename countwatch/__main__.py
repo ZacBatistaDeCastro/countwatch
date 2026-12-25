@@ -9,11 +9,12 @@ import re
 import sys
 from pathlib import Path
 
-from .detector import ALERT_LINE, WATCH_LINE
+from .detector import ALERT_LINE, WATCH_LINE, Detector
+from .edge import alert_word
 from .errors import ErrorModel, inject
 from .events import read_jsonl, write_jsonl
 from .players import ALL_KINDS, make_player, random_ordinary
-from .rules import PRESETS
+from .rules import PRESETS, named_rules
 from .sim import Seat, Table
 
 
@@ -26,9 +27,12 @@ def cmd_score(a):
     print(f"{len(result['rounds'])} rounds")
     for w in result["warnings"]:
         print(f"WARNING, round {w['round'] + 1}: {w['text']}")
+    if result["left_out"]:
+        print(f"NOTE: {result['left_out']}")
     for p in sorted(result["players"].values(), key=lambda p: -p["score"]):
-        state = (f"ALERT at hand {p['alert_hand']}" if p["alert"] else
+        state = (f"{alert_word(p['level'])}, over the alert line at hand {p['alert_hand']}, {p['flag']}" if p["alert"] else
                  "watch" if p["score"] >= WATCH_LINE else
+                 "cannot judge, the big bets often could not be read" if p["big_unread"] else
                  "cannot judge, the feed has faults" if p["poor_feed"] else
                  "no sign of counting" if p["enough_evidence"] else "not enough evidence yet")
         if p["second_hand"] and not p["alert"]:
@@ -37,7 +41,12 @@ def cmd_score(a):
             state += ", but later play did not support it"
         if p["strong"]:
             state += ", strong evidence"
-        print(f"\n{p['player']}: score {p['score']:.0f} (alert line {ALERT_LINE:.0f}), {p['hands']} hands, {state}")
+        hands = f"{p['hands']} hands"
+        if p["unread"]:
+            hands = f"judged on {p['hands']} of {p['hands'] + len(p['unread'])} hands, the other bets could not be read"
+        if p["unsure"]:
+            hands += f", {len(p['unsure'])} with a bet that is only the likeliest amount"
+        print(f"\n{p['player']}: {p['points']} (alert line {ALERT_LINE:.0f}), {hands}, {state}")
         for r in p["reasons"]:
             print(f"  - {r}")
 
@@ -95,8 +104,10 @@ def cmd_trial(a):
             continue
         trials.save(rows, a.file)
         for r in new:
-            print(f"{r['seat']}, {r['truth']}: score {r['score']:.0f} after {r['hands']} hands, "
-                  + (f"alert at hand {r['alert_hand']}" if r["alert_hand"] else "no alert"))
+            blind = r["cannot_judge"] and not r["alert_hand"]
+            print(f"{r['seat']}, {r['truth']}: " + ("could not be judged" if blind else f"score {r['score']:.0f}") + f" after {r['hands']} hands, "
+                  + (f"alert at hand {r['alert_hand']}" if r["alert_hand"] else "no alert")
+                  + (". Too many cards or bets could not be read" + (". It still counts as a miss" if r["truth"] == "counter" else "") if blind else ""))
         print(f"Saved as session {new[0]['session']} in {a.file}\n" if new else "")
     print(trials.report(rows))
 
@@ -104,7 +115,7 @@ def cmd_trial(a):
 def cmd_case(a):
     from .casefile import CaseFile, key_of
     from .tracker import run
-    book = CaseFile(a.file)
+    book, detector = CaseFile(a.file), Detector.load() if a.events else None
     if a.forget:
         print("removed" if book.forget(a.forget) else f"{a.forget} is not on file")
         book.save()
@@ -125,9 +136,12 @@ def cmd_case(a):
             seat = p not in who and re.fullmatch(r"P\d+", p) and not book.owner(log)
             person = (who.get(p) or book.owner(log) or
                       (f"{Path(path).stem}-{key_of(log)[:4]}:{p}" if seat else p))
-            if book.add(person, log, t.rules.decks):
+            if book.add(person, log, t.rules.decks, assessment=detector.assess(log, t.rules)):
                 added.append(person)
                 unnamed |= bool(seat)
+        for p, log in t.logs.items():
+            if log.unread and not any(r[0] > 0 for r in log.rows):
+                print(f"{path}: nothing is added for {p}. None of {len(log.unread)} bets could be read")
         print(f"{path}: added a visit for {', '.join(added) or 'nobody (too short, or already on file)'}")
     if a.events and set(who) - seats:
         print(f"Nobody sat at {', '.join(sorted(set(who) - seats))} in these recordings.")
@@ -138,10 +152,12 @@ def cmd_case(a):
     print(f"{'person':16}{'visits':>7}{'hands':>7}{'score':>8}{'match':>7}{'gained':>9}  state")
     for p in book.report():
         print(f"{p['person'][:15]:16}{p['visits']:>7}{p['hands']:>7}{p['score']:>8.1f}{p['match']:>7.1f}{p['gained']:>9,}  {p['state']}")
+        for line in p["alerts"]:
+            print(f"    {line}")
 
 
 def _home_rules(a):
-    return PRESETS[a.rules].with_(**({"decks": a.decks} if a.decks else {}))
+    return named_rules(a.rules).with_(**({"decks": a.decks} if a.decks else {}))
 
 
 def cmd_manual(a):
@@ -157,6 +173,22 @@ def cmd_live(a):
 def cmd_camera(a):
     try:
         from .camera.run import run
+    except ModuleNotFoundError as err:
+        sys.exit(f"error: {err.name} is not installed. Run: pip install -r requirements-camera.txt")
+    run(a)
+
+
+def cmd_footage(a):
+    try:
+        from .camera.footage import run
+    except ModuleNotFoundError as err:
+        sys.exit(f"error: {err.name} is not installed. Run: pip install -r requirements-camera.txt")
+    run(a)
+
+
+def cmd_autosetup(a):
+    try:
+        from .camera.filmsetup import run
     except ModuleNotFoundError as err:
         sys.exit(f"error: {err.name} is not installed. Run: pip install -r requirements-camera.txt")
     run(a)
@@ -179,6 +211,9 @@ def cmd_bet(a):
     except ModuleNotFoundError as err:
         sys.exit(f"error: {err.name} is not installed. Run: pip install -r requirements-camera.txt")
     setup_page.read_bet(a.photo, a.table, a.view, a.out)
+
+
+RULES_HELP = ("the table's rules. Without them the home_2d rules are assumed, and an alert can't say whether the player beats the house")
 
 
 def main(argv=None):
@@ -235,7 +270,7 @@ def main(argv=None):
         p = sub.add_parser(name, help=text)
         p.add_argument("--decks", type=int, help="1 to 8 (default 2)")
         p.add_argument("--players", type=int, default=2)
-        p.add_argument("--rules", default="home_2d", choices=list(PRESETS))
+        p.add_argument("--rules", choices=list(PRESETS), help=RULES_HELP)
         p.add_argument("--save", default="session.jsonl",
                        help="file to save to; an existing session is continued (default session.jsonl)")
         if name == "live":
@@ -246,7 +281,12 @@ def main(argv=None):
     p.add_argument("source", help="video file, camera number, or stream address")
     p.add_argument("--layout", default="home_2p", help="a preset (home_2p, home_3p, casino_5p) or a layout .json file")
     p.add_argument("--table", metavar="FILE", help="the table file made by `setup`, with your own chips and their values")
-    p.add_argument("--rules", default="home_2d", choices=list(PRESETS))
+    p.add_argument("--dealt", type=float, metavar="SHARE", help="how much of the shoe is dealt before a shuffle, such as 0.84. Rounds beyond it are taken for a missed shuffle")
+    p.add_argument("--burn", type=int, metavar="CARDS", help="cards put aside unseen after a shuffle")
+    p.add_argument("--setup", metavar="FILE", help="the file made by `autosetup`, once confirmed. Replaces --layout and --corners")
+    p.add_argument("--stacked", type=float, metavar="MM", help="bets are stacked: read the piles from a fixed camera that looks at the table at a slant. "
+                   "MM is how much a chip adds to a pile, usually 3.45. Needs --corners or --setup, and --table")
+    p.add_argument("--rules", choices=list(PRESETS), help=RULES_HELP)
     p.add_argument("--decks", type=int, help="1 to 8 (default 2)")
     p.add_argument("--save", default="camera.jsonl", help="event file to write (default camera.jsonl)")
     p.add_argument("--check", metavar="IMAGE", help="only draw what the camera sees in the first seconds, to check its position")
@@ -254,9 +294,47 @@ def main(argv=None):
     p.add_argument("--corners", metavar="'X,Y X,Y X,Y X,Y'", help="for a fixed camera without markers: the table's corners in the picture, "
                    "top left, top right, bottom right, bottom left")
     p.add_argument("--mid-shoe", action="store_true", help="the recording starts inside a shoe")
+    p.add_argument("--learn", metavar="FILE", help="write down what was learned about this table, for the next game there")
+    p.add_argument("--profile", metavar="FILE", help="start with what --learn wrote down at this table. Replaces --layout, --table and --stacked, "
+                   "and --corners too, as the table is found by its print")
     p.add_argument("--realtime", action="store_true", help="play a file at true speed, as a live camera would")
     p.add_argument("--show", type=int, metavar="PORT", help="serve a live page with the picture, count and scores")
     p.set_defaults(run=cmd_camera)
+
+    p = sub.add_parser("footage", help="make a page that plays a table film with the reader's boxes, the count and the scores")
+    p.add_argument("source", nargs="?", help="video file. Leave it out to write the page again from its last reading")
+    p.add_argument("--out", default="footage.html", help="page to write; the film goes beside it (default footage.html)")
+    p.add_argument("--about", default="Real video", help="what the film is. Shown at the top of the page")
+    p.add_argument("--truth", nargs="*", default=[], metavar="P1=TEXT", help="what each player really is, for \"Show the answers\"")
+    p.add_argument("--layout", default="home_2p", help="a preset (home_2p, home_3p, casino_5p) or a layout .json file")
+    p.add_argument("--table", metavar="FILE", help="the table file made by `setup`")
+    p.add_argument("--dealt", type=float, metavar="SHARE", help="how much of the shoe is dealt before a shuffle, such as 0.84. Rounds beyond it are taken for a missed shuffle")
+    p.add_argument("--burn", type=int, metavar="CARDS", help="cards put aside unseen after a shuffle")
+    p.add_argument("--setup", metavar="FILE", help="the file made by `autosetup`, once confirmed. Replaces --layout, --corners and --play")
+    p.add_argument("--stacked", type=float, metavar="MM", help="bets are stacked: read the piles from a fixed camera that looks at the table at a slant. "
+                   "MM is how much a chip adds to a pile, usually 3.45. Needs --corners or --setup, and --table")
+    p.add_argument("--rules", choices=list(PRESETS), help=RULES_HELP)
+    p.add_argument("--decks", type=int, help="1 to 8 (default 2)")
+    p.add_argument("--limits", metavar="LOW-HIGH", help="the table's smallest and largest bet, such as 25-500")
+    p.add_argument("--corners", nargs="*", default=[], metavar="'X,Y X,Y X,Y X,Y'", help="for a fixed camera without markers, as in `camera`. "
+                   "Once, or once for each part of --play")
+    p.add_argument("--play", nargs="*", default=[], metavar="START-END", help="the stretches of play, in seconds, one for each shoe. The rest is cut out")
+    p.add_argument("--mid-shoe", action="store_true", help="the recording starts inside a shoe")
+    p.add_argument("--typed-bets", metavar="FILE", help="take bets and insurance from this event file, for a table whose chips can't be read. Its times are those of FILM. The page says so")
+    p.add_argument("--height", type=int, default=720, help="height of the film on the page (default 720)")
+    p.add_argument("--quality", type=int, default=30, help="x264 quality of that film, lower is better and larger (default 30)")
+    p.add_argument("--embed", action="store_true", help="put the film inside the page, as one file")
+    p.add_argument("--link", nargs="*", default=[], metavar="TEXT=PAGE", help="links to other pages, shown at the top")
+    p.set_defaults(run=cmd_footage)
+
+    p = sub.add_parser("autosetup", help="work out a film's table map, seats, bet circles and shoes, and show them to you to confirm")
+    p.add_argument("film", help="video file, from a camera that stands still")
+    p.add_argument("--out", metavar="FILE", help="setup file to write (default: the film's name with .setup.json)")
+    p.add_argument("--review", metavar="FILE", help="do not look at the film again, only open this setup file to check and change it")
+    p.add_argument("--decks", type=int, default=8, help="how many decks a shoe holds at most, to notice a shuffle that was cut out (default 8)")
+    p.add_argument("--no-page", action="store_true", help="only write the file. It can't be used until someone has confirmed it with --review")
+    p.add_argument("--port", type=int, default=8768)
+    p.set_defaults(run=cmd_autosetup)
 
     p = sub.add_parser("setup", help="teach the camera your own chips and deck from photos")
     p.add_argument("file", nargs="?", default="table.json", help="table file to make or add to (default table.json)")

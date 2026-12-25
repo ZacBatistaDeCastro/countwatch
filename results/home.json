@@ -1,0 +1,57 @@
+{
+ "runs": 200,
+ "columns": "of these runs: counter flagged, friend flagged, counter scored higher; by 5, 10 and 20 shuffles",
+ "cases": {
+  "card followed exactly": [
+   [
+    200,
+    0,
+    200
+   ],
+   [
+    200,
+    0,
+    200
+   ],
+   [
+    200,
+    0,
+    200
+   ]
+  ],
+  "with human slips": [
+   [
+    194,
+    0,
+    200
+   ],
+   [
+    200,
+    0,
+    200
+   ],
+   [
+    200,
+    0,
+    200
+   ]
+  ],
+  "slips, 3% cards missed, 3% misread, 5% bets wrong": [
+   [
+    164,
+    0,
+    198
+   ],
+   [
+    197,
+    0,
+    200
+   ],
+   [
+    199,
+    0,
+    200
+   ]
+  ]
+ }
+}

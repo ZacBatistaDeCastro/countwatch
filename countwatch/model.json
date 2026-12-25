@@ -1,17 +1,21 @@
 {
  "weights": {
-  "bets": 0.96,
-  "money": 0.69,
-  "presence": 0.47,
-  "decisions": 0.34,
-  "mistakes": -2.73
+  "bets": 0.73,
+  "money": 0.54,
+  "presence": 0.68,
+  "decisions": 0.27,
+  "mistakes": -3.5,
+  "strategy": 0.34,
+  "rival": 0.24,
+  "recent": 0.4,
+  "moments": 0.5
  },
- "threshold": 2.894,
- "strict_threshold": 5.186,
+ "threshold": 2.0,
+ "strict_threshold": 3.6,
  "min_hands": 20,
  "trained_on": {
   "fit_sessions": 15966,
-  "calibration_sessions": 30000,
-  "false_alarm_rate": 0.01
+  "calibration_sessions": 6000,
+  "false_alarm_rate": 0.008
  }
 }

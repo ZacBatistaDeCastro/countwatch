@@ -18,6 +18,7 @@ class Rules:
     burn_cards: int = 1
     min_bet: int = 25
     max_bet: int = 5000
+    assumed: bool = False         # nobody has said that these are the table's rules
 
     def __post_init__(self):
         for name, default in type(self).__dataclass_fields__.items():
@@ -36,6 +37,9 @@ class Rules:
         return replace(self, **kw)
 
 
+# What a table must say about itself before anyone can work out who beats it.
+EDGE_RULES = ("decks", "dealer_hits_soft_17", "blackjack_pays", "double_after_split", "resplit_aces", "late_surrender")
+
 # "Favourable" presets are the ones a counter would look for.
 PRESETS: dict[str, Rules] = {
     # The base case. In Las Vegas this is mostly a high-limit game.
@@ -53,3 +57,8 @@ PRESETS: dict[str, Rules] = {
                            resplit_aces=False, late_surrender=False, min_bet=25),
     "home_2d": Rules(decks=2, penetration=0.75, min_bet=1, max_bet=100, burn_cards=0),
 }
+
+
+def named_rules(name: str | None) -> Rules:
+    """A preset by name. Without a name, the home game, marked as assumed."""
+    return PRESETS[name] if name else PRESETS["home_2d"].with_(assumed=True)

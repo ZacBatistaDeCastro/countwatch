@@ -23,7 +23,7 @@ class Reader:
     def __init__(self, swap=None, drop=(), extra=()):
         self.swap, self.drop, self.extra = swap or {}, drop, extra
 
-    def read_cards(self, picture):
+    def read_cards(self, picture, place=None):
         cards = []
         for i, r in enumerate(RANKS):
             if r in self.drop:

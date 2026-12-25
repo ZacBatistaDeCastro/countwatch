@@ -84,6 +84,57 @@ def test_warnings():
     assert "No photo from above of: 5" in text and "No photo from the side of: 25, 50" in text
 
 
+def tinted(colour, blue, red, spots=None, turn=0.0):
+    """A plain chip, or one with that many blue spots on its rim, in light of that tint."""
+    im = np.full((160, 160, 3), FELT, np.uint8)
+    cv2.circle(im, (80, 80), round(TOP_CHIP / 2), colour, -1, cv2.LINE_AA)
+    for i in range(spots or 0):
+        cv2.ellipse(im, (80, 80), (27, 27), turn + i * 360 / spots, 0, 150 / spots, (170, 60, 40), 7, cv2.LINE_AA)
+    grain = np.random.default_rng(sum(colour) + int(turn)).normal(0, 4, (61, 61, 3))
+    return Look(np.clip(cut(im, 80, 80, "top") * np.array([blue, 1, red]) + grain, 0, 255).astype(np.uint8), GUESS)
+
+
+def test_warns_of_chips_that_only_the_light_of_their_photos_sets_apart():
+    white, grey = (225, 225, 225), (135, 135, 135)
+    t = Table()
+    t.add(1, "top", [tinted(white, 1.05, .95)])
+    t.add(100, "top", [tinted(grey, .95, 1.05)])
+    assert t.alike() == [] and t.alike_in_other_light() == [("1", "100")]
+    assert any("1 and 100" in p and "light changes" in p for p in t.problems())
+
+
+def test_the_print_tells_chips_apart_when_the_light_of_their_photos_misleads():
+    white, grey = (225, 225, 225), (135, 135, 135)
+    t = Table()
+    t.add(1, "top", [tinted(white, .97, 1.03, spots=6)])
+    t.add(100, "top", [tinted(grey, 1.03, .97, spots=4)])
+    for turn in (0, 17, 40, 200):               # the film has the light of the other photo
+        assert t.name(tinted(white, 1.03, .97, spots=6, turn=turn).patch, GUESS, "top") == "1"
+        assert t.name(tinted(grey, .97, 1.03, spots=4, turn=turn).patch, GUESS, "top") == "100"
+    assert t.problems() == []
+
+
+def test_the_print_does_not_overrule_a_clear_colour():
+    t = Table()
+    t.add(5, "top", [tinted((40, 40, 190), 1, 1, spots=6)])
+    t.add(25, "top", [tinted(GREEN, 1, 1, spots=4)])
+    assert t.name(tinted((40, 40, 190), 1, 1, spots=4).patch, GUESS, "top") != "25"
+
+
+def test_no_warning_of_clearly_different_chips_in_tinted_photos():
+    t = Table()
+    kinds = {1: (225, 225, 225), 5: (40, 40, 190), 25: GREEN, 50: BLUE, 500: PINK, 1000: (50, 200, 235)}
+    for i, (value, colour) in enumerate(kinds.items()):
+        t.add(value, "top", [tinted(colour, 1 + .06 * (-1) ** i, 1 - .06 * (-1) ** i)])
+    assert t.problems() == []
+
+
+def test_a_pair_is_warned_of_once():
+    t = two_chips()
+    t.add(500, "top", [look(GREEN)])
+    assert len(t.problems()) == 1
+
+
 @pytest.mark.parametrize("value", [0, -5, float("nan"), float("inf"), "25", 1.23456789])
 def test_bad_values(value):
     with pytest.raises(ValueError):
@@ -149,10 +200,10 @@ class Eyes:
     def __init__(self, at):
         self.at = at
 
-    def read_cards(self, im):
+    def read_cards(self, im, place=None):
         return []
 
-    def read_chips(self, im):
+    def read_chips(self, im, place=None):
         return [Chip(x, y, "blue", .9, GUESS) for x, y in self.at]
 
 
@@ -207,7 +258,7 @@ def test_the_bet_is_judged_over_the_seconds_before_the_first_card():
     def bets(*seen):
         run.votes.clear()
         run.votes.extend((i / 12, {1: v, 2: 0.0}) for i, v in enumerate(seen))
-        return run._bets(2.0)
+        return run._bets(2.0)[:2]
     assert bets(*[25] * 24, *[None] * 10) == ({1: (25, 1.0)}, [])          # unknown only once the card lay there
     assert bets(*[None] * 24, *[25] * 10) == ({}, [1])                      # and the other way round
     run.votes.append((3.0, {1: None, 2: 0.0}))
@@ -295,7 +346,7 @@ def test_piles():
 class TopReader:
     """Finds the round things drawn by `picture`, when they are about the size the model knows."""
 
-    def read_chips(self, im):
+    def read_chips(self, im, place=None):
         mask = (np.abs(im.astype(int) - FELT).max(2) > 25).astype(np.uint8)
         out = []
         for c in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
@@ -421,3 +472,33 @@ def test_page_refuses(page, monkeypatch):
     status, d = ask("POST", "/api/chip", {**good, "view": "side"})
     assert status == 500 and "model file" in d["error"]
     assert ask("GET", "/api/state")[0] == 404 and ask("POST", "/api/other", {})[0] == 404
+
+
+def test_two_values_that_match_equally_well_are_not_guessed_between():
+    """From a drawn film: a grey $1 chip in poor light was as near to the photo of the brown $25 chip."""
+    from countwatch.camera.table import UNKNOWN, Table
+    assert Table.pick([(1.06, "25"), (1.10, "1")], "top") == UNKNOWN
+    assert Table.pick([(.8, "1"), (1.9, "25")], "top") == "1"
+    assert Table.pick([(.8, "1")], "top") == "1"
+
+
+def bets_with(*votes, step=1 / 12):
+    """The bet on one spot, given what lay there in the pictures before the first card, oldest first."""
+    from types import SimpleNamespace
+    from countwatch.camera.pipeline import CameraRun
+    n = len(votes)
+    run = SimpleNamespace(asked=None, trays={1: None}, votes=[(10 - (n - i) * step, {1: v}) for i, v in enumerate(votes)])
+    return CameraRun._bets(run, 10.0)[:2]
+
+
+def test_a_chip_put_down_just_before_the_first_card_counts():
+    """From a drawn film: a chip that lay there for half a second was read well and outvoted by the empty table."""
+    (bet, sure), = bets_with(*[0] * 9, *[1] * 5)[0].values()
+    assert bet == 1 and sure < .5
+    assert bets_with(*[5] * 11, *[30] * 3)[0][1][0] == 30
+
+
+def test_a_moment_before_the_first_card_does_not_lower_the_bet_or_hide_an_unknown_chip():
+    assert bets_with(*[25] * 10, 0, 0, 0, 0)[0][1][0] == 25        # the dealer's hand is over it
+    assert bets_with(*[25] * 13, 125)[0][1][0] == 25                # one bad picture
+    assert bets_with(*[None] * 10, 5, 5, 5, 5) == ({}, [1])

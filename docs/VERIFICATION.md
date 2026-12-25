@@ -2,7 +2,7 @@
 
 Independent check of the simulator, strategy table, count engine, tracker and phantom counts. The referee in `tests/test_sim.py` and the solver in `tests/test_strategy.py` share no settlement or strategy code with the package. Errors are one standard error unless stated.
 
-Quick suite (about 30 s): `python -m pytest tests`
+Quick suite (about 10 minutes on four cores): `python -m pytest tests`
 Long measurements (about 40 minutes on one core as quoted; fewer rounds by default): `COUNTWATCH_SLOW=1 ROUNDS=3000000 python -m pytest tests -k slow -s`
 
 ## Results

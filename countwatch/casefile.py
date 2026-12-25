@@ -23,8 +23,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .detector import Assessment
+from .edge import alert_word
 from .features import _controls, _recent_cards, phantom_counts
-from .tracker import BET, DEPTH, OUTCOME, PLAYED, SHOE, TC, PlayerLog
+from .tracker import BET, DEPTH, OUTCOME, PLAYED, SHOE, TC, PlayerLog, bet_in_shoe
 
 MODEL_PATH = Path(__file__).with_name("casefile.json")
 BLOCKS = ("line", "ramp", "line_r", "ramp_r", "pres")      # _r: last few rounds' cards removed too
@@ -71,6 +73,7 @@ def visit(log: PlayerLog, decks: int) -> dict | None:
     a = np.asarray(log.rows, float)
     if not len(a) or (a[:, PLAYED] > 0).sum() < 3:
         return None
+    a = a[bet_in_shoe(a)]        # its lines were set without the shoes sat out from start to end
     played = a[:, PLAYED] > 0
     idx = np.flatnonzero(played)
     bet, tc, shoe = a[:, BET], a[:, TC], a[:, SHOE]
@@ -91,6 +94,24 @@ def visit(log: PlayerLog, decks: int) -> dict | None:
     gained = 0.005 * float(((bet[idx] - bet[idx].mean()) * tc[idx]).sum())
     return {"hands": len(idx), "gained": round(gained, 2), "evidence": found,
             "decisions": [[d.name, bool(d.high), round(d.tc, 2), d.index, bool(d.usual)] for d in log.decisions]}
+
+
+def alert_of(a: Assessment | None) -> dict | None:
+    """What the file keeps of an alert: when it came, the score, and whether the play beat the house."""
+    if a is None or not a.alert:
+        return None
+    return {"hand": a.alert_hand, "score": a.score, "flag": a.flag, "level": a.level, "full_hand": a.full_hand,
+            "percent": a.edge and round(a.edge["percent"], 2), "percent_error": a.edge and round(a.edge["percent_error"], 2)}
+
+
+def _alert_line(v: dict) -> str:
+    x = v["alert"]
+    text = f"{v['date']}: {alert_word(x['level'])}, over the alert line at hand {x['hand']}, {x['flag']}"
+    if x["percent"] is not None:
+        text += f" ({x['percent']:+.1f}% of the money bet, give or take {x['percent_error']:.1f})"
+    if x["full_hand"] and x["level"] != "alert":
+        text += f". It was a full alert at hand {x['full_hand']}"
+    return text
 
 
 def _decisions(visits) -> tuple[float, float]:
@@ -126,16 +147,18 @@ class CaseFile:
         if self.path and self.path.exists():
             self.people = json.loads(self.path.read_text(encoding="utf-8"))["people"]
 
-    def add(self, person: str, log: PlayerLog, decks: int, when: str | None = None) -> bool:
+    def add(self, person: str, log: PlayerLog, decks: int, when: str | None = None,
+            assessment: Assessment | None = None) -> bool:
         """Add a visit. Returns False if it was too short or is already on file.
 
         A recording saved again after more play replaces the earlier version, and
         one added under another name moves there. It is never counted twice.
+        An alert in `assessment` is kept with the visit, whatever later visits show.
         """
         v = visit(log, decks)
         if v is None:
             return False
-        v = {"date": when or date.today().isoformat(), **v, "key": key_of(log)}
+        v = {"date": when or date.today().isoformat(), **v, "alert": alert_of(assessment), "key": key_of(log)}
         owner = self.owner(log)
         if owner:
             old = next(x for x in self.people[owner] if x["key"] == v["key"])
@@ -190,6 +213,7 @@ class CaseFile:
                      "ALERT" if peak >= self.model["line_1pct_20"] else "no alert")
             out.append({"person": person, "visits": len(visits), "hands": sum(v["hands"] for v in visits),
                         "score": round(self.score(visits), 2), "peak": round(peak, 2), "state": state,
-                        "gained": round(gained), "match": round(self.z(visits)["ramp"], 1)})
+                        "gained": round(gained), "match": round(self.z(visits)["ramp"], 1),
+                        "alerts": [_alert_line(v) for v in visits if v.get("alert")]})
         chance = lambda p: 1 / (1 + np.exp(-(p["score"] - self.model["line_1pct_20"])))
         return sorted(out, key=lambda p: (p["state"] == "no alert", -chance(p) * max(p["gained"], 1)))

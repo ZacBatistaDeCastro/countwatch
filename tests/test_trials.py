@@ -108,14 +108,15 @@ def test_simulated_figures_match_the_tables():
     tables = (ROOT / "results" / "tables.md").read_text()
     caught = tables.split("## Caught in a typical session")[1].split("##")[0]
     hands = tables.split("## Hands needed")[1].split("##")[0]
+    # A number drops its last zero: 0.90% in the table is 0.9 here.
     for label, value, spread, median in s["types"]:
-        assert f"| {label} | {value}% ({spread}) |" in caught
+        assert re.search(rf"\| {re.escape(label)} \| {value}0?% \({spread}\) \|", caught)
         assert median is None or f"| {label} | {median} |" in hands
     for label, value, spread in s["ordinary"]:
-        assert re.search(rf"\| {re.escape(label)} \| [\d,]+ \| {value}% \({spread}\) \|", tables)
+        assert re.search(rf"\| {re.escape(label)} \| [\d,]+ \| {value}0?% \({spread}\) \|", tables)
     assert f"**{s['caught']:.1f}% ({s['caught_range']})**" in tables and f"**{s['strong_caught']}% " in tables
-    assert f"Alert line: {s['false_alarms']}% ({s['false_range']}) of {s['ordinary_sessions']:,}" in tables
-    assert f"Strong evidence line: {s['strong_false']}%" in tables
+    assert re.search(rf"Alert line: {s['false_alarms']}0?% \({s['false_range']}\) of {s['ordinary_sessions']:,}", tables)
+    assert re.search(rf"Strong evidence line: {s['strong_false']}0?%", tables)
 
 
 def test_replayed_cards_match_the_count():
@@ -141,9 +142,9 @@ def test_evidence_bars_add_up_to_the_alert():
 
 
 def test_published_demo_is_up_to_date():
-    """docs/index.html is the page visitors open. Remake it: python -m countwatch demo --out docs/index.html"""
+    """docs/simulated.html is the published simulated game. Remake it: python -m countwatch demo --out docs/simulated.html"""
     data = dashboard.replay_data(DEMO, DEMO_TRUTH, demo=True)
-    page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    page = (ROOT / "docs" / "simulated.html").read_text(encoding="utf-8")
     template = dashboard.PAGE.read_text(encoding="utf-8").split(dashboard.SLOT)
     assert page.startswith(template[0]) and page.endswith(template[1])
     embedded = json.loads(page[len(template[0]):-len(template[1])])

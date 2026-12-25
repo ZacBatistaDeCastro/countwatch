@@ -4,12 +4,16 @@
 *.avi
 *.mkv
 *.webm
+# the two films on the published pages: one drawn, one under the MIT licence
+!docs/index.mp4
+!docs/real.mp4
 footage/
 frames/
 # model weights
 *.pt
 *.pth
 *.onnx
+!countwatch/camera/*.onnx
 *.engine
 *.tflite
 weights/
@@ -31,6 +35,7 @@ dist/
 data/cache/
 *.npz
 !countwatch/second.npz
+!countwatch/bank.npz
 .DS_Store
 session*.jsonl
 game*.jsonl
@@ -40,4 +45,7 @@ camera*.jsonl*
 *.truth.jsonl
 # tables made by `setup` hold cut-outs of the photos
 table*.json
+# made by `autosetup` for one film
+*.setup.json
 results/results.json
+results/partial.jsonl

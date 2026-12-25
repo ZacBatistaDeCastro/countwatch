@@ -6,6 +6,18 @@ Three separate groups of simulated players are used, by seed range:
   (test)     used only by scripts/evaluate.py, never here
 
     python scripts/train.py --fit 16000 --calibrate 30000
+
+The weights in model.json are the average of two fits: the five numbers of
+version 1.1, and the first seven on counters whose disguises still make money. The
+seven alone did well on disguises like those they had seen and worse on others.
+Two more were added afterwards with weights chosen on development players, and the
+other seven were left alone: `recent` (0.4; results hardly change between 0.25 and
+0.6) and `moments` (0.5). Refitting all nine here would replace that choice.
+`--keep-weights` leaves the weights alone and only sets the lines. This script puts
+the line where 1% of ordinary players cross it, which came out at 1.81. The lines in
+use (2.0 and 3.6) are stricter, because people who keep sitting out and coming back
+are flagged more often than the ordinary players simulated here: at 2.0 they are
+flagged as often as they were with the first seven numbers, and 0.8% of the others.
 """
 
 from __future__ import annotations
@@ -45,24 +57,7 @@ def peaks(scorer, sessions, min_hands):
     return np.array(out)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fit", type=int, default=16000)
-    ap.add_argument("--calibrate", type=int, default=30000)
-    ap.add_argument("--rate", type=float, default=0.01)
-    ap.add_argument("--min-hands", type=int, default=20)
-    ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--out", default=str(MODEL_PATH))
-    a = ap.parse_args()
-    t0 = time.time()
-    with Pool(a.workers) as pool:
-        fit = [s for s in pool.imap_unordered(generate.mixed_job, range(FIT_SEED, FIT_SEED + a.fit), 32) if s]
-        cal = [s for s in pool.imap_unordered(generate.ordinary_job,
-                                              range(CALIBRATE_SEED, CALIBRATE_SEED + a.calibrate), 32) if s]
-        solo = [s for s in pool.imap_unordered(generate.mixed_job, range(CALIBRATE_SEED + 500_000,
-                                               CALIBRATE_SEED + 500_000 + a.calibrate // 4), 32) if s]
-    print(f"simulated {len(fit) + len(cal) + len(solo)} sessions in {time.time() - t0:.0f}s", flush=True)
-
+def fit_weights(fit) -> np.ndarray:
     rng = np.random.default_rng(0)
     X, y, w = [], [], []
     for s in fit:
@@ -76,7 +71,30 @@ def main():
 
     lr = LogisticRegression(max_iter=3000).fit(evidence(X), y, sample_weight=w)
     # Rounded before the lines are set, so the file holds exactly what was calibrated.
-    weights = lr.coef_[0].round(2)
+    return lr.coef_[0].round(2)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--fit", type=int, default=16000)
+    ap.add_argument("--calibrate", type=int, default=30000)
+    ap.add_argument("--rate", type=float, default=0.01)
+    ap.add_argument("--min-hands", type=int, default=20)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--keep-weights", action="store_true", help="use the weights in model.json and only set the lines")
+    ap.add_argument("--out", default=str(MODEL_PATH))
+    a = ap.parse_args()
+    t0 = time.time()
+    with Pool(a.workers) as pool:
+        fit = [s for s in pool.imap_unordered(generate.mixed_job, range(FIT_SEED, FIT_SEED + (0 if a.keep_weights else a.fit)), 32) if s]
+        cal = [s for s in pool.imap_unordered(generate.ordinary_job,
+                                              range(CALIBRATE_SEED, CALIBRATE_SEED + a.calibrate), 32) if s]
+        solo = [s for s in pool.imap_unordered(generate.mixed_job, range(CALIBRATE_SEED + 500_000,
+                                               CALIBRATE_SEED + 500_000 + a.calibrate // 4), 32) if s]
+    print(f"simulated {len(fit) + len(cal) + len(solo)} sessions in {time.time() - t0:.0f}s", flush=True)
+
+    before = json.loads(MODEL_PATH.read_text())
+    weights = np.array(list(before["weights"].values())) if a.keep_weights else fit_weights(fit)
     score = lambda Q: evidence(Q) @ weights + patience(Q)
     ordinary = peaks(score, cal, a.min_hands)
     threshold, strict = upper_quantile(ordinary, a.rate), upper_quantile(ordinary, a.rate / 10)
@@ -88,7 +106,7 @@ def main():
     model = {
         "weights": dict(zip(EVIDENCE, weights.tolist())), "threshold": round(threshold, 3),
         "strict_threshold": round(strict, 3), "min_hands": a.min_hands,
-        "trained_on": {"fit_sessions": len(fit), "calibration_sessions": len(cal), "false_alarm_rate": a.rate},
+        "trained_on": {"fit_sessions": before["trained_on"]["fit_sessions"] if a.keep_weights else len(fit), "calibration_sessions": len(cal), "false_alarm_rate": a.rate},
     }
     Path(a.out).write_text(json.dumps(model, indent=1))
     print(f"wrote {a.out} after {time.time() - t0:.0f}s")

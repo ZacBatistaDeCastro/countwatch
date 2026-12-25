@@ -25,7 +25,7 @@ This is a test in three stages. Each stage checks one part, so that when somethi
 | Stage | What it tests | Works today |
 |---|---|---|
 | 1. Software only | Your typing, the count and the scores | Yes |
-| 2. Cards on camera | How well a camera reads cards and chips | Yes on drawn video. On one small, blurry video of a real table it was not good enough yet. |
+| 2. Cards on camera | How well a camera reads cards and chips | Yes on drawn video. On real films it reads most cards, but in films it had never seen it missed all three counters. |
 | 3. Blind test | Whether the scores pick out the friend who counts | Yes, typed. With the camera too, once stage 2 passes |
 
 You need 2 decks, chips in four colours, and two friends. Stage 2 also needs a phone fixed above the table.
@@ -138,21 +138,21 @@ A role stays the same for a whole recording. The program builds up evidence abou
 
 ### How many shuffles
 
-These numbers are **simulated and preliminary**. They come from 200 simulated tables per line, two players, the `home_2d` rules, and detector version 0.6. The counter spreads 1 to 8. The other player follows one of the four ordinary styles on the card.
+These numbers are **simulated and preliminary**. They come from 200 simulated tables per line, two players, the `home_2d` rules, and the current score. The counter spreads 1 to 8. The other player follows one of the four ordinary styles on the card.
 
 | Counter flagged after | 5 shuffles (about 50 rounds) | 10 shuffles (about 100) | 20 shuffles (about 200) |
 |---|---|---|---|
-| Card followed exactly | 100% | 100% | 100% |
-| With human slips | 82% | 98% | 100% |
-| Slips, plus 3% of cards missed, 3% misread, 5% of bets wrong | 40% | 80% | 98% |
+| Card followed exactly | <!--fig home_0-->100% | 100% | 100%<!--/fig--> |
+| With human slips | <!--fig home_1-->97% | 100% | 100%<!--/fig--> |
+| Slips, plus 3% of cards missed, 3% misread, 5% of bets wrong | <!--fig home_2-->82% | 98% | 100%<!--/fig--> |
 
-The ordinary friend was not flagged in any of these 600 tables. The counter had the higher score in nearly all of them. With 200 tables per line, each figure can be off by a few points.
+By 20 shuffles the ordinary friend was flagged in <!--fig home_friend-->0 of 600<!--/fig--> tables. The counter had the higher score in nearly all of them. With 200 tables per line, each figure can be off by a few points.
 
 So 5 shuffles per recording should be enough if the friend follows the card and you type carefully. If the friend is still learning, or a camera reads the cards, use `--block 10`.
 
 At home, expect worse. Real friends make mistakes that the simulator does not have. If your result is much worse than the table, first check the typed cards, then whether the friend really followed the card.
 
-The model may be retrained. The code at the end of this page repeats the numbers with the current model.
+`python scripts/home_sim.py` repeats these numbers with the current score.
 
 ### Reading the result
 
@@ -185,89 +185,15 @@ python -m countwatch trial                    # print the totals
 
 This writes `results/real_sessions.json`, which the results view of the operator screen reads. It holds player numbers, scores and the known answers, with no names, cards or bets. The recordings themselves are not committed: they hold whatever you typed as a player's id. Real and simulated figures are never mixed. The same recording added twice counts once, and `--remove SESSION` takes one out. If the bets came from the camera, add `--entry camera`.
 
-To update the demo page as well, run `python -m countwatch demo --out docs/index.html` and commit both files.
+To update the published pages as well, run `python -m countwatch demo --out docs/simulated.html`, `python -m countwatch footage --out docs/index.html` and `python -m countwatch footage --out docs/real.html`, and commit all three with `results/real_sessions.json`.
 
 Totals are shown as "3 of 4", with the range that so few sessions still allow. Don't change the detector in response to these sessions and then count them again: they would no longer be a test.
 
 ## What this cannot prove
 
 - **It does not measure false alarms in a casino.** Five recordings with no false alarm still fit a true rate of 45% (the same one-sided 95% limit). A real estimate needs many hundreds of ordinary players.
-- **It does not cover all ordinary players.** Your friend plays one of four simple styles. In simulation, players whose bets follow a memory of recent cards were flagged about 15% of the time. They follow a rough count without knowing it.
+- **It does not cover all ordinary players.** Your friend plays one of four simple styles. In simulation, players whose bets follow a memory of recent cards were flagged <!--fig memory_flagged-->4%<!--/fig--> of the time. They follow a rough count without knowing it.
 - **It does not test a counter who hides.** The card tells your friend to follow the count openly. Skilled counters use smaller jumps, cover bets and breaks.
 - **It is not a test of 6 or 8 deck games.** With 2 decks the count moves faster, so counting shows sooner.
 - **It says nothing about cameras** if you type the cards and bets.
 - **A flag is not proof about a person.** It is a reason for someone to look more closely.
-
-## Repeat the simulation
-
-Save this as `footage/home_sim.py` and run `python footage/home_sim.py` from the project folder. It uses two processes and takes one to two minutes.
-
-```python
-import random
-import sys
-from multiprocessing import Pool
-
-import numpy as np
-
-sys.path[:0] = [".", "scripts"]
-from bet_card import STYLES
-from countwatch.detector import ALERT_LINE, Detector
-from countwatch.errors import ErrorModel, inject
-from countwatch.features import features
-from countwatch.players import Counter, Player
-from countwatch.rules import PRESETS
-from countwatch.sim import Seat, Table
-from countwatch.tracker import SHOE, run
-
-RULES, DET = PRESETS["home_2d"], Detector.load()
-SHUFFLES, RUNS = (5, 10, 20), 200
-CASES = {"card followed exactly": (False, ErrorModel()),
-         "with human slips": (True, ErrorModel()),
-         "slips, 3% cards missed, 3% misread, 5% bets wrong": (True, ErrorModel(0.03, 0.03, 0.05))}
-
-
-class CardStyle(Player):
-    """An ordinary friend following one style from the bet card."""
-    units = 0
-
-    def raw_bet(self, view):
-        self.units = STYLES[self.style][2](self.last, self.units, self.rng)
-        return self.units
-
-
-def job(args):
-    seed, (human, errors) = args
-    rng = random.Random(seed)
-    friend = CardStyle(rng, RULES, base=1)
-    friend.style, friend.cap, friend.p_insure = rng.choice(list(STYLES)), 8, 0
-    counter = Counter(rng, RULES, spread=8, base=1, human=human)
-    events = Table(RULES, [Seat("A", counter), Seat("B", friend)], rng).run(240)
-    logs = run(inject(events, errors, rng)).logs
-    out = []
-    for n in SHUFFLES:
-        scores, flagged = [], []
-        for p in "AB":
-            X, rows = features(logs[p], RULES.decks)
-            early = np.array([logs[p].rows[i][SHOE] <= n for i in rows])
-            s = DET.score(X)
-            scores.append(s[early][-1])
-            flagged.append(bool(s[early].max() >= ALERT_LINE))
-        out.append((*flagged, scores[0] > scores[1]))
-    return friend.style, out
-
-
-if __name__ == "__main__":
-    wrong = {s: [] for s in STYLES}
-    with Pool(2) as pool:
-        for name, case in CASES.items():
-            res = pool.map(job, [(s, case) for s in range(RUNS)])
-            print(name)
-            for i, n in enumerate(SHUFFLES):
-                hit, false, top = (sum(r[i][j] for _, r in res) / RUNS for j in range(3))
-                print(f"  {n:2} shuffles: counter flagged {hit:.0%}, ordinary friend flagged {false:.0%}, "
-                      f"counter had the higher score {top:.0%}")
-            for style, r in res:
-                wrong[style].append(r[-1][1])
-    print("ordinary friend flagged within 20 shuffles, by style: "
-          + ", ".join(f"{s} {sum(w)}/{len(w)}" for s, w in wrong.items()))
-```
